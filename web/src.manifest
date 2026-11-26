@@ -65,3 +65,6 @@ src/patches/clipboard_image_paste/install.js
 
 bundle iife patches/remote_sync.js
 src/patches/remote_sync/panel.js
+
+bundle iife patches/account_switcher.js
+src/patches/account_switcher/install.js
