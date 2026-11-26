@@ -19,8 +19,8 @@
         </trust-anchors>
     </domain-config>
 
-    <!-- Everything else: system trust anchors, no cleartext. -->
-    <base-config cleartextTrafficPermitted="false">
+    <!-- Allow LAN/Tailscale HTTP for Desktop Sync Companion alongside system trust anchors. -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

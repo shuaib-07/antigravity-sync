@@ -32,6 +32,7 @@ public final class CoreServerService extends Service {
     private CoreProcessSupervisor supervisor;
     private com.agy.log.LogRingBuffer logBuffer;
     private com.agy.gateway.SystemGatewayServer gatewayServer;
+    private com.agy.sync.RemoteSyncManager remoteSyncManager;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean destroyed;
 
@@ -65,6 +66,9 @@ public final class CoreServerService extends Service {
         supervisor = new CoreProcessSupervisor(this, runtime, openUrlWatcher, logBuffer,
                 this::onSupervisorTerminated);
         supervisor.start();
+
+        remoteSyncManager = com.agy.sync.RemoteSyncManager.getInstance(this);
+        remoteSyncManager.startAll();
 
         startBackgroundDaemon();
         com.agy.shell.RootResilience.applyProtectionAsync(this, null, 3000L);
@@ -232,6 +236,9 @@ public final class CoreServerService extends Service {
     @Override
     public void onDestroy() {
         stopBackgroundDaemon();
+        if (remoteSyncManager != null) {
+            remoteSyncManager.stopAll();
+        }
         if (gatewayServer != null) {
             gatewayServer.stop();
         }

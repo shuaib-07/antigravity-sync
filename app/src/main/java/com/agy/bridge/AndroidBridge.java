@@ -26,6 +26,7 @@ public final class AndroidBridge {
     private final ThemeBridge themeBridge;
     private final EngineBridge engine;
     private final EngineConfigJson config;
+    private final com.agy.sync.RemoteSyncManager remoteSync;
     private final String blobBridgeToken = createBlobBridgeToken();
     private volatile WeakReference<MainActivity> activityRef;
 
@@ -40,6 +41,7 @@ public final class AndroidBridge {
         this.themeBridge = new ThemeBridge(theme);
         this.engine = new EngineBridge(runtime);
         this.config = new EngineConfigJson(this.appContext, runtime, engine, shizuku, root, themeBridge);
+        this.remoteSync = com.agy.sync.RemoteSyncManager.getInstance(this.appContext);
     }
 
     /** Host activity, used to dismiss the native splash once the UI has painted. */
@@ -215,6 +217,63 @@ public final class AndroidBridge {
             com.agy.ui.download.FileDownloader.handleBlobData(
                     act, base64Data, filename, mimeType);
         }
+    }
+
+    @JavascriptInterface
+    public String getRemoteSyncState(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"hosts\":[]}";
+        }
+        return remoteSync.getStateJson();
+    }
+
+    @JavascriptInterface
+    public String pairRemoteHost(String token, String baseUrl, String code) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"ok\":false,\"error\":\"Unauthorized\"}";
+        }
+        return remoteSync.pairWithCode(baseUrl, code).toString();
+    }
+
+    @JavascriptInterface
+    public String discoverRemoteHosts(String token, String relayUrl, String googleIdToken) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"ok\":false,\"error\":\"Unauthorized\"}";
+        }
+        return remoteSync.discoverHostsViaRelay(relayUrl, googleIdToken).toString();
+    }
+
+    @JavascriptInterface
+    public void removeRemoteHost(String token, String hostId) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        remoteSync.removeHost(hostId);
+    }
+
+    @JavascriptInterface
+    public String getRemoteTranscript(String token, String hostId, String conversationId) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"ok\":false,\"entries\":[]}";
+        }
+        return remoteSync.fetchTranscript(hostId, conversationId).toString();
+    }
+
+    @JavascriptInterface
+    public String sendRemotePrompt(String token, String hostId, String conversationId, String text) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"ok\":false,\"error\":\"Unauthorized\"}";
+        }
+        return remoteSync.sendPrompt(hostId, conversationId, text).toString();
+    }
+
+    @JavascriptInterface
+    public String consumePendingSyncTarget(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "";
+        }
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        return act != null ? act.consumePendingSyncTargetJson() : "";
     }
 
     private boolean matchesNativeBridgeToken(String candidate) {

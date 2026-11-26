@@ -1,0 +1,16 @@
+{
+  "name": "antigravity-sync-relay",
+  "version": "0.1.0",
+  "description": "Lightweight zero-dependency Cloud Relay & Google Account auto-discovery server for antigravity-android.",
+  "type": "module",
+  "bin": {
+    "antigravity-relay": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node ./src/cli.mjs",
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -62,3 +62,6 @@ src/patches/agent_notify/install.js
 
 bundle iife patches/clipboard_image_paste.js
 src/patches/clipboard_image_paste/install.js
+
+bundle iife patches/remote_sync.js
+src/patches/remote_sync/panel.js

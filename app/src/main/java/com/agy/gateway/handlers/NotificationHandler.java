@@ -46,11 +46,22 @@ public final class NotificationHandler {
         }
     }
 
+    public static final String EXTRA_SYNC_HOST_ID = "agy_sync_host_id";
+    public static final String EXTRA_SYNC_CONV_ID = "agy_sync_conv_id";
+
     private static PendingIntent createLaunchPendingIntent(Context ctx, int requestCode) {
+        return createLaunchPendingIntent(ctx, requestCode, null, null);
+    }
+
+    private static PendingIntent createLaunchPendingIntent(Context ctx, int requestCode, String syncHostId, String syncConvId) {
         Intent intent = new Intent(ctx, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (syncHostId != null && !syncHostId.isEmpty() && syncConvId != null && !syncConvId.isEmpty()) {
+            intent.putExtra(EXTRA_SYNC_HOST_ID, syncHostId);
+            intent.putExtra(EXTRA_SYNC_CONV_ID, syncConvId);
+        }
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
@@ -116,6 +127,8 @@ public final class NotificationHandler {
             int progress = payload.optInt("progress", -1);
             boolean ongoing = payload.optBoolean("ongoing", false);
             String channel = payload.optString("channel", CHANNEL_TASKS);
+            String syncHostId = payload.optString("sync_host_id", "");
+            String syncConvId = payload.optString("sync_conv_id", "");
 
             if (manager == null) {
                 resp.put("ok", false);
@@ -137,7 +150,7 @@ public final class NotificationHandler {
                     .setSmallIcon(icon)
                     .setOngoing(ongoing)
                     .setAutoCancel(!ongoing)
-                    .setContentIntent(createLaunchPendingIntent(context, id));
+                    .setContentIntent(createLaunchPendingIntent(context, id, syncHostId, syncConvId));
 
             if (progress >= 0) {
                 builder.setProgress(100, Math.min(100, Math.max(0, progress)), false);

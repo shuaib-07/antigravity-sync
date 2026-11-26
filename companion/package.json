@@ -1,0 +1,16 @@
+{
+  "name": "antigravity-sync-companion",
+  "version": "0.1.0",
+  "description": "Cross-platform Desktop Companion daemon for syncing Antigravity Desktop, VS Code, and Android Studio sessions to antigravity-android.",
+  "type": "module",
+  "bin": {
+    "antigravity-sync": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node ./src/cli.mjs",
+    "test": "node --test ./test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

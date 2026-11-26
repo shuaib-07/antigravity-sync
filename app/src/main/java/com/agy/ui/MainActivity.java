@@ -83,6 +83,8 @@ public class MainActivity extends Activity
     private boolean activityResumed = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
+    private volatile String pendingSyncHostId;
+    private volatile String pendingSyncConvId;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -200,6 +202,7 @@ public class MainActivity extends Activity
         splash.installExitAnimation(this);
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        captureSyncIntent(getIntent());
         com.agy.ui.download.FileDownloader.pruneStalePendingBlobsAsync(this);
         requestAppPermissions();
 
@@ -329,6 +332,47 @@ public class MainActivity extends Activity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        captureSyncIntent(intent);
+    }
+
+    private void captureSyncIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String hostId = intent.getStringExtra(com.agy.gateway.handlers.NotificationHandler.EXTRA_SYNC_HOST_ID);
+        String convId = intent.getStringExtra(com.agy.gateway.handlers.NotificationHandler.EXTRA_SYNC_CONV_ID);
+        if (hostId == null || hostId.isEmpty() || convId == null || convId.isEmpty()) {
+            return;
+        }
+        pendingSyncHostId = hostId;
+        pendingSyncConvId = convId;
+        if (appLoaded && webViewHost != null && webViewHost.getWebView() != null) {
+            final String js = "window.dispatchEvent(new CustomEvent('agy:open-sync-session',{detail:{hostId:"
+                    + org.json.JSONObject.quote(hostId) + ",conversationId:"
+                    + org.json.JSONObject.quote(convId) + "}}));";
+            webViewHost.getWebView().post(() -> {
+                try {
+                    webViewHost.getWebView().evaluateJavascript(js, null);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+    }
+
+    public synchronized String consumePendingSyncTargetJson() {
+        if (pendingSyncHostId == null || pendingSyncConvId == null) {
+            return "";
+        }
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject();
+            obj.put("hostId", pendingSyncHostId);
+            obj.put("conversationId", pendingSyncConvId);
+            pendingSyncHostId = null;
+            pendingSyncConvId = null;
+            return obj.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     @Override
