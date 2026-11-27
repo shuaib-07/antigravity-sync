@@ -35,3 +35,5 @@ standalone_runtime/
 *~
 .idea/
 .vscode/
+.wix/
+companion-rs/target/

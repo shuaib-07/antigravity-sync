@@ -219,7 +219,6 @@ public final class AndroidBridge {
         }
     }
 
-<<<<<<< HEAD
     @JavascriptInterface
     public String getRemoteSyncState(String token) {
         if (!matchesNativeBridgeToken(token)) {

@@ -70,8 +70,20 @@ def patch_main(file_path):
         modified = True
 
     if modified:
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
+        import time
+        data = content.encode("utf-8")
+        tmp_path = file_path + ".tmp"
+        with open(tmp_path, "wb") as f:
+            for i in range(0, len(data), 1048576):
+                f.write(data[i:i + 1048576])
+        for attempt in range(8):
+            try:
+                os.replace(tmp_path, file_path)
+                break
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.25)
 
     return True
 
@@ -346,13 +358,13 @@ def inject_account_switcher(content):
         1,
     )
 
-    # 4. Register "Accounts" screen in Settings navigation (wMb, xMb, oXb)
+    # 4. Register "RemotePC" and "Accounts" screens in Settings navigation (wMb, xMb, oXb)
     wmb_target = '[{screen:"General"},'
     wmb_idx = content.find(wmb_target)
     if wmb_idx == -1:
         print("[web-patch] account switcher: wMb screen list not matched", file=sys.stderr)
         return content, False
-    content = content.replace(wmb_target, '[{screen:"General"},{screen:"Accounts",label:"Accounts"},', 1)
+    content = content.replace(wmb_target, '[{screen:"General"},{screen:"RemotePC",label:"Remote PC"},{screen:"Accounts",label:"Accounts"},', 1)
 
     xmb_m = re.search(
         r'(function\s+[A-Za-z0-9_$]+\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{return\s+[A-Za-z0-9_$]+\.map\(([A-Za-z0-9_$]+)=>\4\.screen\)\.filter\(\4=>)(\(!([A-Za-z0-9_$]+)\.includes\(\4\)\|\|\3\.includes\(\4\)\)&&\2\(\4\)\)\})',
@@ -365,7 +377,7 @@ def inject_account_switcher(content):
     xmb_c = xmb_m.group(4)
     content = content.replace(
         xmb_m.group(0),
-        f"{xmb_m.group(1)}{xmb_c}===\"Accounts\"||{xmb_m.group(5)}",
+        f"{xmb_m.group(1)}{xmb_c}===\"RemotePC\"||{xmb_c}===\"Accounts\"||{xmb_m.group(5)}",
         1,
     )
 
@@ -394,9 +406,15 @@ def inject_account_switcher(content):
         f"refreshUserStatus:_rf,getStoreState:()=>_st.getState(),"
         f"closeSettings:_cs,isRemoteControl:_rc}}):null}}"
     )
+    ag_remote_comp = (
+        f"function AgRemotePCScreen(){{"
+        f"return window.__agRemoteSyncUI?window.__agRemoteSyncUI.renderScreen({{"
+        f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
+        f"BI:{bi_comp},Ew:{ew_comp}}}):null}}"
+    )
     content = content.replace(
         oxb_m.group(0),
-        f"{ag_screen_comp}{oxb_m.group(1)}case \"Accounts\":return {react_id}.createElement(AgAccountsScreen,null);{oxb_m.group(2)}",
+        f"{ag_remote_comp}{ag_screen_comp}{oxb_m.group(1)}case \"RemotePC\":return {react_id}.createElement(AgRemotePCScreen,null);case \"Accounts\":return {react_id}.createElement(AgAccountsScreen,null);{oxb_m.group(2)}",
         1,
     )
 

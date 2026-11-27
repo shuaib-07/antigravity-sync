@@ -71,6 +71,20 @@ if (!global.__AG_CLIPBOARD_IMAGE_PASTE__) {
   global.__agPasteImage = function (base64, mimeType, filename) {
     if (!base64) return false;
     try {
+      var remoteWrap = document.getElementById('agy-remote-frame-wrap');
+      if (remoteWrap && remoteWrap.classList && remoteWrap.classList.contains('open')) {
+        var remoteFrame = document.getElementById('agy-remote-iframe');
+        if (remoteFrame && remoteFrame.contentWindow) {
+          remoteFrame.contentWindow.postMessage({
+            __agPasteImage: true,
+            base64: base64,
+            mimeType: mimeType || 'image/png',
+            filename: filename || 'pasted_image.png'
+          }, '*');
+          return true;
+        }
+      }
+
       var bytes = base64ToUint8Array(base64);
       var type = mimeType || 'image/png';
       var name = filename || 'pasted_image.png';
@@ -174,6 +188,73 @@ if (!global.__AG_CLIPBOARD_IMAGE_PASTE__) {
       }
       global.__agPasteImage(parsed.base64, parsed.mimeType, parsed.filename);
     }, true);
+
+    var remoteFocused = false;
+    var clipBtn = null;
+    function ensureClipBtn() {
+      if (clipBtn) return clipBtn;
+      clipBtn = document.createElement('button');
+      clipBtn.type = 'button';
+      clipBtn.id = 'agy-clip-img-btn';
+      clipBtn.innerHTML =
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>' +
+        '<span>Paste image</span>';
+      clipBtn.style.cssText =
+        'position:fixed;right:14px;bottom:74px;z-index:99999;display:none;align-items:center;gap:6px;' +
+        'padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,0.16);' +
+        'background:rgba(24,24,27,0.94);color:#fafafa;font-size:12px;font-weight:500;' +
+        'box-shadow:0 6px 20px rgba(0,0,0,0.35);cursor:pointer;backdrop-filter:blur(8px);';
+      var preventFocusLoss = function (ev) { ev.preventDefault(); };
+      clipBtn.addEventListener('mousedown', preventFocusLoss);
+      clipBtn.addEventListener('touchstart', preventFocusLoss, { passive: false });
+      clipBtn.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        var token = global.__AG_NATIVE_BRIDGE_TOKEN__;
+        var bridge = global.Android || global.AndroidBridge;
+        if (token && bridge && typeof bridge.requestClipboardImagePaste === 'function') {
+          bridge.requestClipboardImagePaste(String(token));
+        }
+        clipBtn.style.display = 'none';
+      });
+      document.body.appendChild(clipBtn);
+      return clipBtn;
+    }
+
+    function isComposerEl(el) {
+      if (!el) return false;
+      if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+      if (el.getAttribute && el.getAttribute('role') === 'textbox') return true;
+      return !!(el.closest && el.closest('[contenteditable="true"], [role="textbox"], textarea'));
+    }
+
+    function updateClipBtn() {
+      var token = global.__AG_NATIVE_BRIDGE_TOKEN__;
+      var bridge = global.Android || global.AndroidBridge;
+      if (!token || !bridge || typeof bridge.hasClipboardImage !== 'function') return;
+      var active = isComposerEl(document.activeElement) || remoteFocused;
+      if (!active || !bridge.hasClipboardImage(String(token))) {
+        if (clipBtn) clipBtn.style.display = 'none';
+        return;
+      }
+      var btn = ensureClipBtn();
+      var isLight = document.documentElement.classList.contains('light');
+      btn.style.background = isLight ? 'rgba(244,244,245,0.96)' : 'rgba(24,24,27,0.94)';
+      btn.style.color = isLight ? '#09090b' : '#fafafa';
+      btn.style.borderColor = isLight ? 'rgba(0,0,0,0.14)' : 'rgba(255,255,255,0.16)';
+      btn.style.display = 'inline-flex';
+    }
+
+    document.addEventListener('focusin', function () { setTimeout(updateClipBtn, 30); }, true);
+    document.addEventListener('focusout', function () { setTimeout(updateClipBtn, 120); }, true);
+    document.addEventListener('pointerup', function () { setTimeout(updateClipBtn, 40); }, true);
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (d && typeof d.__agyComposerFocus === 'boolean') {
+        remoteFocused = d.__agyComposerFocus;
+        updateClipBtn();
+      }
+    });
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) {
       console.warn('[AGY_PASTE] listener install error', e);

@@ -1,0 +1,77 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package
+    Name="Antigravity Sync"
+    Manufacturer="Antigravity"
+    Version="0.1.7.0"
+    UpgradeCode="a8c3f1d2-4e7b-4f9a-9c12-7e8a5b3d1001">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Antigravity Sync is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <util:CloseApplication Id="CloseAntigravitySync" Target="antigravity-sync.exe" CloseMessage="yes" EndSessionMessage="yes" RebootPrompt="no" />
+
+    <Icon Id="AppIcon.ico" SourceFile="assets\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <WixVariable Id="WixUILicenseRtf" Value="wix\License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Antigravity Sync" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchApplication" FileRef="AntigravitySyncExe" ExeCommand="" Return="asyncNoWait" />
+
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Antigravity Sync">
+        <Component Id="MainExecutable" Guid="b7d4e2a1-5c8f-4a0b-8d23-6f9b4c2e2002">
+          <File Id="AntigravitySyncExe" Source="target\release\antigravity-sync.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Antigravity Sync">
+        <Component Id="StartMenuShortcut" Guid="c6e5f3b2-6d9a-4b1c-9e34-5a0c3d1f3003">
+          <Shortcut
+            Id="StartMenuAppShortcut"
+            Name="Antigravity Sync"
+            Description="Sync Antigravity Desktop and IDEs with Android"
+            Target="[INSTALLFOLDER]antigravity-sync.exe"
+            WorkingDirectory="INSTALLFOLDER"
+            Icon="AppIcon.ico" />
+          <Shortcut
+            Id="UninstallProduct"
+            Name="Uninstall Antigravity Sync"
+            Description="Uninstall Antigravity Sync"
+            Target="[System64Folder]msiexec.exe"
+            Arguments="/x [ProductCode]"
+            Icon="AppIcon.ico" />
+          <RemoveFolder Id="RemoveAppProgramsFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\AntigravitySync" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="d5f6a4c3-7e0b-4c2d-0f45-4b1d2e0a4004">
+        <Shortcut
+          Id="DesktopAppShortcut"
+          Name="Antigravity Sync"
+          Description="Sync Antigravity Desktop and IDEs with Android"
+          Target="[INSTALLFOLDER]antigravity-sync.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\AntigravitySync" Name="desktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="Antigravity Sync" Description="Core Antigravity Sync Desktop Companion application and Start Menu shortcut." Level="1" ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <Feature Id="DesktopShortcutFeature" Title="Desktop Shortcut" Description="Create a shortcut for Antigravity Sync on your Desktop." Level="1">
+        <ComponentRef Id="DesktopShortcut" />
+      </Feature>
+    </Feature>
+  </Package>
+</Wix>

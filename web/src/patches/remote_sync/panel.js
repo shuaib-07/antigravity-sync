@@ -89,6 +89,8 @@
       '#agy-remote-frame-wrap{position:fixed;inset:0;z-index:99990;background:var(--agy-bg);display:none;flex-direction:column}' +
       '#agy-remote-frame-wrap.open{display:flex}' +
       '#agy-remote-frame-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--agy-border);background:var(--agy-bg);color:var(--agy-fg);font-size:12px}' +
+      '@keyframes agy-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}' +
+      '#agy-frame-reload.spinning svg{animation:agy-spin .65s linear infinite;transform-origin:center}' +
       '#agy-remote-iframe{flex:1;width:100%;border:none;background:var(--agy-bg)}';
     document.head.appendChild(style);
   }
@@ -154,7 +156,7 @@
   function openRemoteHubFrame(host, hubPort) {
     if (!host || !host.baseUrl || !host.token) return;
     var base = String(host.baseUrl).replace(/\/$/, '');
-    var portSeg = hubPort ? ('/' + hubPort) : '';
+    var portSeg = (hubPort !== undefined && hubPort !== null && hubPort !== '') ? ('/' + hubPort) : '';
     var url = base + '/ls-proxy' + portSeg + '/t/' + encodeURIComponent(host.token) + '/?hostTheme=' + currentTheme();
     state.activeFrameUrl = url;
     var matchedHub = findHub(host, hubPort);
@@ -177,13 +179,19 @@
     if (!wrap) {
       wrap = document.createElement('div');
       wrap.id = 'agy-remote-frame-wrap';
+      var svgArrow = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>';
+      var svgTerm = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>';
+      var svgRefresh = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
       wrap.innerHTML =
         '<div id="agy-remote-frame-bar">' +
-        '<button type="button" class="agy-rs-btn sec" id="agy-frame-back">← Phone</button>' +
-        '<span id="agy-frame-label" style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 6px"></span>' +
-        '<div style="display:flex;gap:6px;flex-shrink:0">' +
-        '<button type="button" class="agy-rs-btn sec" id="agy-frame-logs">Logs</button>' +
-        '<button type="button" class="agy-rs-btn sec" id="agy-frame-reload" title="Reload">↻</button>' +
+        '<button type="button" id="agy-frame-back" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm font-medium bg-transparent border-none text-foreground hover:bg-secondary cursor-pointer shrink-0">' +
+        svgArrow + '<span>Phone</span></button>' +
+        '<span id="agy-frame-label" class="text-xs font-medium text-muted-foreground truncate mx-2"></span>' +
+        '<div style="display:flex;align-items:center;gap:4px;flex-shrink:0">' +
+        '<button type="button" id="agy-frame-logs" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs bg-transparent border-none text-muted-foreground hover:bg-secondary cursor-pointer shrink-0">' +
+        svgTerm + '<span>Logs</span></button>' +
+        '<button type="button" id="agy-frame-reload" title="Reload" class="inline-flex items-center justify-center p-1.5 rounded-lg bg-transparent border-none text-muted-foreground hover:bg-secondary cursor-pointer shrink-0">' +
+        svgRefresh + '</button>' +
         '</div>' +
         '</div>' +
         '<div id="agy-debug-drawer" style="display:none;flex-direction:column;max-height:42vh;background:#09090b;border-bottom:1px solid var(--agy-border);padding:8px">' +
@@ -229,8 +237,26 @@
         if (pre) pre.textContent = '(cleared)';
       };
       document.getElementById('agy-frame-reload').onclick = function () {
+        var btn = this;
         var f = document.getElementById('agy-remote-iframe');
         if (f && state.activeFrameUrl) {
+          btn.classList.remove('spinning');
+          void btn.offsetWidth;
+          btn.classList.add('spinning');
+          var minDone = false;
+          var loadDone = false;
+          var stopSpin = function () {
+            if (minDone && loadDone) btn.classList.remove('spinning');
+          };
+          setTimeout(function () { minDone = true; stopSpin(); }, 600);
+          var prevOnLoad = f.onload;
+          f.onload = function () {
+            loadDone = true;
+            stopSpin();
+            if (typeof prevOnLoad === 'function') prevOnLoad.apply(this, arguments);
+          };
+          setTimeout(function () { btn.classList.remove('spinning'); }, 4500);
+
           var clean = state.activeFrameUrl.replace(/([?&])_r=\d+/, '');
           var nextUrl = clean + (clean.indexOf('?') >= 0 ? '&' : '?') + '_r=' + Date.now();
           addDebugLog('RELOAD', nextUrl.replace(/\/t\/[^/]+/, '/t/***'));
@@ -252,134 +278,327 @@
     }
   }
 
-  function renderSettingsSection() {
-    ensureStyles();
-    var target = findNativeSettingsContainer();
-    if (!target) return;
-
-    var sec = document.getElementById('agy-remote-settings-section');
-    if (!sec) {
-      state.lastSettingsKey = '';
-      sec = document.createElement('div');
-      sec.id = 'agy-remote-settings-section';
-      sec.innerHTML =
-        '<div class="agy-set-title">Remote PCs</div>' +
-        '<div class="agy-rs-pair">' +
-        '<div style="display:flex;gap:6px">' +
-        '<button type="button" class="agy-rs-btn" id="agy-tab-lan" style="flex:1">LAN Code</button>' +
-        '<button type="button" class="agy-rs-btn sec" id="agy-tab-relay" style="flex:1">Google Relay</button>' +
-        '</div>' +
-        '<div id="agy-pane-lan" style="display:flex;flex-direction:column;gap:6px">' +
-        '<input class="agy-rs-input" id="agy-pair-url" type="url" inputmode="url" placeholder="http://192.168.x.x:47820" />' +
-        '<div style="display:flex;gap:6px">' +
-        '<input class="agy-rs-input" id="agy-pair-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" />' +
-        '<button type="button" class="agy-rs-btn" id="agy-pair-btn">Pair</button>' +
-        '</div>' +
-        '</div>' +
-        '<div id="agy-pane-relay" style="display:none;flex-direction:column;gap:6px">' +
-        '<input class="agy-rs-input" id="agy-relay-url" type="url" inputmode="url" placeholder="Relay URL (e.g. https://relay.example.com)" />' +
-        '<input class="agy-rs-input" id="agy-relay-token" type="password" placeholder="Google ID Token" />' +
-        '<button type="button" class="agy-rs-btn" id="agy-relay-btn">Discover PCs</button>' +
-        '</div>' +
-        '<div id="agy-pair-status" style="font-size:11px;color:var(--agy-muted)"></div>' +
-        '</div>' +
-        '<div id="agy-set-hosts"></div>';
-      target.appendChild(sec);
-
-      document.getElementById('agy-tab-lan').onclick = function () {
-        this.className = 'agy-rs-btn';
-        document.getElementById('agy-tab-relay').className = 'agy-rs-btn sec';
-        document.getElementById('agy-pane-lan').style.display = 'flex';
-        document.getElementById('agy-pane-relay').style.display = 'none';
-      };
-
-      document.getElementById('agy-tab-relay').onclick = function () {
-        this.className = 'agy-rs-btn';
-        document.getElementById('agy-tab-lan').className = 'agy-rs-btn sec';
-        document.getElementById('agy-pane-lan').style.display = 'none';
-        document.getElementById('agy-pane-relay').style.display = 'flex';
-      };
-
-      document.getElementById('agy-pair-btn').onclick = function () {
-        var url = document.getElementById('agy-pair-url').value.trim();
-        var code = document.getElementById('agy-pair-code').value.trim();
-        var statusEl = document.getElementById('agy-pair-status');
-        if (url.indexOf('0.0.0.0') >= 0) {
-          statusEl.textContent = 'Use PC LAN IP (e.g. http://192.168.x.x:47820).';
-          return;
-        }
-        var b = bridge();
-        if (!b || typeof b.pairRemoteHost !== 'function') {
-          statusEl.textContent = 'Sync bridge unavailable.';
-          return;
-        }
-        var res = JSON.parse(b.pairRemoteHost(token(), url, code));
-        statusEl.textContent = res.ok ? ('Paired with ' + res.hostname) : ('Error: ' + (res.error || 'Failed'));
-        if (res.ok) {
-          state.lastSettingsKey = '';
-          state.lastSidebarKey = '';
-          refresh();
-        }
-      };
-
-      document.getElementById('agy-relay-btn').onclick = function () {
-        var rUrl = document.getElementById('agy-relay-url').value.trim();
-        var gTok = document.getElementById('agy-relay-token').value.trim();
-        var statusEl = document.getElementById('agy-pair-status');
-        var b = bridge();
-        if (!b || typeof b.discoverRemoteHosts !== 'function') {
-          statusEl.textContent = 'Relay discovery unavailable.';
-          return;
-        }
-        var res = JSON.parse(b.discoverRemoteHosts(token(), rUrl, gTok));
-        statusEl.textContent = res.ok ? ('Discovered ' + (res.count || 0) + ' PC(s)') : ('Error: ' + (res.error || 'Failed'));
-        if (res.ok) {
-          state.lastSettingsKey = '';
-          state.lastSidebarKey = '';
-          refresh();
-        }
-      };
-    }
-
-    var listEl = document.getElementById('agy-set-hosts');
-    if (!listEl) return;
-    var key = JSON.stringify(state.hosts.map(function (h) {
-      return { id: h.hostId, n: h.hostname, c: h.connected, r: h.viaRelay };
-    }));
-    if (listEl.hasChildNodes() && key === state.lastSettingsKey) return;
-    state.lastSettingsKey = key;
-
-    if (!state.hosts.length) {
-      listEl.innerHTML = '<div style="font-size:12px;color:var(--agy-muted);padding:4px 2px">No PCs paired yet.</div>';
+  function openQrScanner(onDetected, statusCb) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (statusCb) statusCb('Use your phone Camera app to scan the QR code.');
       return;
     }
-
-    var html = '';
-    for (var i = 0; i < state.hosts.length; i++) {
-      var h = state.hosts[i];
-      html +=
-        '<div class="agy-rs-row" style="cursor:default">' +
-        '<div class="agy-rs-row-left">' +
-        '<span class="agy-rs-dot' + (h.connected ? '' : ' off') + '"></span>' +
-        '<span>' + esc(h.hostname) + ' · ' + (h.connected ? (h.viaRelay ? 'Online · Relay' : 'Online · LAN') : 'Offline') + '</span>' +
-        '</div>' +
-        '<button type="button" class="agy-rs-btn sec" data-set-remove="' + esc(h.hostId) + '">Remove</button>' +
-        '</div>';
+    ensureStyles();
+    var modal = document.getElementById('agy-qr-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'agy-qr-modal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;font-family:"Google Sans",sans-serif';
+      modal.innerHTML =
+        '<div style="color:#fff;font-size:15px;font-weight:600;margin-bottom:10px">Scan Antigravity Sync QR</div>' +
+        '<video id="agy-qr-video" autoplay playsinline style="width:280px;height:280px;object-fit:cover;border-radius:16px;border:2px solid rgba(255,255,255,0.25)"></video>' +
+        '<div id="agy-qr-hint" style="color:#a1a1aa;font-size:12px;margin-top:10px">Point camera at the QR code on your PC</div>' +
+        '<button type="button" class="agy-rs-btn sec" id="agy-qr-close" style="margin-top:14px">Cancel</button>';
+      document.body.appendChild(modal);
     }
-    listEl.innerHTML = html;
+    modal.style.display = 'flex';
+    var stopped = false;
+    var streamRef = null;
+    function closeQr() {
+      stopped = true;
+      if (streamRef) streamRef.getTracks().forEach(function (t) { t.stop(); });
+      modal.style.display = 'none';
+    }
+    document.getElementById('agy-qr-close').onclick = closeQr;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(function (stream) {
+      streamRef = stream;
+      var video = document.getElementById('agy-qr-video');
+      video.srcObject = stream;
+      if (typeof window.BarcodeDetector !== 'function') {
+        document.getElementById('agy-qr-hint').textContent = 'In-app scanner unsupported on this WebView; use your phone Camera app.';
+        return;
+      }
+      var detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      function tick() {
+        if (stopped) return;
+        detector.detect(video).then(function (codes) {
+          if (stopped) return;
+          for (var i = 0; i < codes.length; i++) {
+            var val = codes[i].rawValue || '';
+            if (val.indexOf('antigravity-sync://') === 0) {
+              closeQr();
+              onDetected(val);
+              return;
+            }
+          }
+          requestAnimationFrame(tick);
+        }).catch(function () {
+          if (!stopped) setTimeout(tick, 250);
+        });
+      }
+      requestAnimationFrame(tick);
+    }).catch(function () {
+      document.getElementById('agy-qr-hint').textContent = 'Camera permission denied. Use your phone Camera app to scan.';
+    });
+  }
 
-    var rmBtns = listEl.querySelectorAll('[data-set-remove]');
-    for (var r = 0; r < rmBtns.length; r++) {
-      rmBtns[r].onclick = function () {
-        var b = bridge();
-        if (b && typeof b.removeRemoteHost === 'function') {
-          b.removeRemoteHost(token(), this.getAttribute('data-set-remove'));
-          state.lastSettingsKey = '';
-          state.lastSidebarKey = '';
-          refresh();
-        }
+  function pairWithBestUrl(lanUrl, remoteUrl, code, statusCb) {
+    var b = bridge();
+    if (!b || typeof b.pairRemoteHost !== 'function') {
+      if (statusCb) statusCb('Sync bridge unavailable.');
+      return;
+    }
+    function doPair(targetUrl) {
+      if (!targetUrl) {
+        if (statusCb) statusCb('Enter a LAN or Remote URL.');
+        return;
+      }
+      if (targetUrl.indexOf('0.0.0.0') >= 0) {
+        if (statusCb) statusCb('Use PC LAN IP or Remote URL.');
+        return;
+      }
+      var res = JSON.parse(b.pairRemoteHost(token(), targetUrl, code));
+      if (statusCb) statusCb(res.ok ? ('Paired with ' + res.hostname) : ('Error: ' + (res.error || 'Failed')));
+      if (res.ok) {
+        state.activeFrameUrl = '';
+        state.lastSidebarKey = '';
+        refresh();
+        window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
+      }
+    }
+    if (lanUrl && remoteUrl && lanUrl !== remoteUrl) {
+      if (statusCb) statusCb('Checking LAN / Remote...');
+      var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 1200) : null;
+      fetch(lanUrl.replace(/\/$/, '') + '/health', ctrl ? { signal: ctrl.signal } : {})
+        .then(function (r) {
+          if (timer) clearTimeout(timer);
+          doPair(r.ok ? lanUrl : remoteUrl);
+        })
+        .catch(function () {
+          if (timer) clearTimeout(timer);
+          doPair(remoteUrl);
+        });
+    } else {
+      doPair(lanUrl || remoteUrl);
+    }
+  }
+
+  function RemotePCScreenInner(props) {
+    var E = props.React;
+    var LU = props.LU;
+    var PU = props.PU;
+    var NU = props.NU;
+    var OU = props.OU;
+    var BI = props.BI;
+    var Ew = props.Ew;
+
+    var _hosts = E.useState(function () { return readSyncState().hosts || []; });
+    var hosts = _hosts[0];
+    var setHosts = _hosts[1];
+    var _mode = E.useState('pair');
+    var mode = _mode[0];
+    var setMode = _mode[1];
+    var _url = E.useState('');
+    var urlVal = _url[0];
+    var setUrlVal = _url[1];
+    var _code = E.useState('');
+    var codeVal = _code[0];
+    var setCodeVal = _code[1];
+    var _rurl = E.useState('');
+    var rurlVal = _rurl[0];
+    var setRurlVal = _rurl[1];
+    var _rtok = E.useState('');
+    var rtokVal = _rtok[0];
+    var setRtokVal = _rtok[1];
+    var _status = E.useState('');
+    var statusText = _status[0];
+    var setStatusText = _status[1];
+
+    E.useEffect(function () {
+      var onUpd = function () { setHosts(readSyncState().hosts || []); };
+      window.addEventListener('agy:remote-sync-updated', onUpd);
+      var iv = setInterval(onUpd, 2000);
+      return function () {
+        window.removeEventListener('agy:remote-sync-updated', onUpd);
+        clearInterval(iv);
       };
+    }, []);
+
+    var inputCls = 'w-full min-w-0 px-3 py-2 rounded-lg border border-border bg-transparent text-foreground text-sm outline-none';
+
+    var qrSvg = E.createElement('svg', {
+      width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none',
+      stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round',
+      className: 'shrink-0'
+    },
+      E.createElement('rect', { width: 5, height: 5, x: 3, y: 3, rx: 1 }),
+      E.createElement('rect', { width: 5, height: 5, x: 16, y: 3, rx: 1 }),
+      E.createElement('rect', { width: 5, height: 5, x: 3, y: 16, rx: 1 }),
+      E.createElement('path', { d: 'M21 16h-3a2 2 0 0 0-2 2v3' }),
+      E.createElement('path', { d: 'M21 21v.01' }),
+      E.createElement('path', { d: 'M12 7v3a2 2 0 0 1-2 2H7' }),
+      E.createElement('path', { d: 'M3 12h.01' }),
+      E.createElement('path', { d: 'M12 3h.01' }),
+      E.createElement('path', { d: 'M12 16v.01' }),
+      E.createElement('path', { d: 'M16 12h1' }),
+      E.createElement('path', { d: 'M21 12v.01' }),
+      E.createElement('path', { d: 'M12 21v-1' })
+    );
+
+    var connChildren = [
+      E.createElement('div', { key: 'method', className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
+        E.createElement('div', { className: 'min-w-0' },
+          E.createElement('div', { className: 'text-sm font-medium text-foreground' }, 'Method'),
+          E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'Direct URL/QR or Google Relay')
+        ),
+        E.createElement('div', { className: 'flex items-center gap-1.5 shrink-0' },
+          E.createElement(BI, {
+            variant: mode === 'pair' ? 'primary' : 'secondary',
+            size: 'sm',
+            className: 'whitespace-nowrap',
+            onClick: function () { setMode('pair'); }
+          }, 'Pair PC'),
+          E.createElement(BI, {
+            variant: mode === 'relay' ? 'primary' : 'secondary',
+            size: 'sm',
+            className: 'whitespace-nowrap',
+            onClick: function () { setMode('relay'); }
+          }, 'Google Relay')
+        )
+      )
+    ];
+
+    if (mode === 'pair') {
+      connChildren.push(E.createElement('div', { key: 'pair-form', className: 'px-3 pb-3 flex flex-col gap-2' },
+        E.createElement('input', {
+          className: inputCls,
+          type: 'url',
+          placeholder: 'LAN or Remote URL (http://192.168.x.x:47820 or https://...)',
+          value: urlVal,
+          onChange: function (e) { setUrlVal(e.target.value); }
+        }),
+        E.createElement('div', { className: 'flex items-center gap-2' },
+          E.createElement('input', {
+            className: inputCls + ' flex-1',
+            type: 'text',
+            maxLength: 6,
+            placeholder: '6-digit code',
+            value: codeVal,
+            onChange: function (e) { setCodeVal(e.target.value); }
+          }),
+          E.createElement(BI, {
+            variant: 'secondary',
+            size: 'sm',
+            className: 'inline-flex items-center gap-1.5 whitespace-nowrap shrink-0',
+            onClick: function () {
+              openQrScanner(function (raw) {
+                try {
+                  var p = new URL(raw.replace('antigravity-sync://', 'http://'));
+                  var lan = p.searchParams.get('url') || '';
+                  var rem = p.searchParams.get('remote') || '';
+                  var c = p.searchParams.get('code') || '';
+                  setUrlVal(rem || lan);
+                  setCodeVal(c);
+                  pairWithBestUrl(lan, rem, c, setStatusText);
+                } catch (_) {}
+              }, setStatusText);
+            }
+          }, qrSvg, 'Scan QR'),
+          E.createElement(BI, {
+            variant: 'primary',
+            size: 'sm',
+            className: 'whitespace-nowrap shrink-0',
+            onClick: function () {
+              var u = urlVal.trim();
+              if (u.indexOf('antigravity-sync://') === 0) {
+                try {
+                  var p = new URL(u.replace('antigravity-sync://', 'http://'));
+                  pairWithBestUrl(p.searchParams.get('url') || '', p.searchParams.get('remote') || '', p.searchParams.get('code') || codeVal.trim(), setStatusText);
+                  return;
+                } catch (_) {}
+              }
+              pairWithBestUrl(u, '', codeVal.trim(), setStatusText);
+            }
+          }, 'Pair')
+        ),
+        statusText ? E.createElement('div', { className: 'text-xs text-muted-foreground' }, statusText) : null
+      ));
+    } else {
+      connChildren.push(E.createElement('div', { key: 'relay-form', className: 'px-3 pb-3 flex flex-col gap-2' },
+        E.createElement('input', {
+          className: inputCls,
+          type: 'url',
+          placeholder: 'Relay URL (e.g. https://relay.example.com)',
+          value: rurlVal,
+          onChange: function (e) { setRurlVal(e.target.value); }
+        }),
+        E.createElement('input', {
+          className: inputCls,
+          type: 'password',
+          placeholder: 'Google ID Token',
+          value: rtokVal,
+          onChange: function (e) { setRtokVal(e.target.value); }
+        }),
+        E.createElement('div', { className: 'flex justify-end' },
+          E.createElement(BI, {
+            variant: 'primary',
+            size: 'sm',
+            onClick: function () {
+              var b = bridge();
+              if (!b || typeof b.discoverRemoteHosts !== 'function') {
+                setStatusText('Relay discovery unavailable.');
+                return;
+              }
+              var res = JSON.parse(b.discoverRemoteHosts(token(), rurlVal.trim(), rtokVal.trim()));
+              setStatusText(res.ok ? ('Discovered ' + (res.count || 0) + ' PC(s)') : ('Error: ' + (res.error || 'Failed')));
+              if (res.ok) window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
+            }
+          }, 'Discover PCs')
+        ),
+        statusText ? E.createElement('div', { className: 'text-xs text-muted-foreground' }, statusText) : null
+      ));
     }
+
+    var hostRows = hosts.length === 0
+      ? [E.createElement(OU, { key: 'empty', label: 'No PCs paired yet', description: 'Use Pair PC or Scan QR above to connect a desktop.' })]
+      : hosts.map(function (h) {
+          var isRemote = String(h.baseUrl || '').indexOf('https://') === 0;
+          var modeLabel = h.connected ? (h.viaRelay ? 'Online · Relay' : (isRemote ? 'Online · Remote' : 'Online · LAN')) : 'Offline';
+          return E.createElement('div', { key: h.hostId, className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
+            E.createElement('div', { className: 'min-w-0 flex-1' },
+              E.createElement('div', { className: 'text-sm font-medium text-foreground truncate' }, h.hostname),
+              E.createElement('div', { className: 'text-xs text-muted-foreground truncate' }, modeLabel)
+            ),
+            E.createElement(BI, {
+              variant: 'secondary',
+              size: 'sm',
+              className: 'whitespace-nowrap shrink-0',
+              onClick: function () {
+                var b = bridge();
+                if (b && typeof b.removeRemoteHost === 'function') {
+                  b.removeRemoteHost(token(), h.hostId);
+                  state.activeFrameUrl = '';
+                  window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
+                }
+              }
+            }, 'Remove')
+          );
+        });
+
+    return E.createElement(LU, {
+      title: 'Remote PC',
+      description: 'Connect your phone to Antigravity on your PC over Wi-Fi or Remote Tunnel.'
+    },
+      E.createElement(PU, { title: 'Connection' }, E.createElement(NU, null, connChildren)),
+      E.createElement(PU, { title: 'Paired PCs', count: hosts.length }, E.createElement(NU, null, hostRows))
+    );
+  }
+
+  window.__agRemoteSyncUI = {
+    renderScreen: function (ctx) {
+      if (!ctx || !ctx.React || !ctx.LU) return null;
+      return ctx.React.createElement(RemotePCScreenInner, ctx);
+    }
+  };
+
+  function renderSettingsSection() {
+    // Handled natively via window.__agRemoteSyncUI inside main.js Settings
   }
 
   function renderSidebarSection() {

@@ -334,7 +334,14 @@ public final class RemoteSyncClient {
             }
             stream.close();
         }
-        return new JSONObject(new String(resp.toByteArray(), UTF8));
+        String raw = new String(resp.toByteArray(), UTF8).trim();
+        if (!raw.startsWith("{")) {
+            JSONObject err = new JSONObject();
+            err.put("ok", false);
+            err.put("error", "Tunnel warming up or unreachable (HTTP " + code + "). Wait 5s and retry.");
+            return err;
+        }
+        return new JSONObject(raw);
     }
 
     public static JSONObject getJson(String urlStr, String bearerToken) throws Exception {
@@ -356,6 +363,13 @@ public final class RemoteSyncClient {
             }
             stream.close();
         }
-        return new JSONObject(new String(resp.toByteArray(), UTF8));
+        String raw = new String(resp.toByteArray(), UTF8).trim();
+        if (!raw.startsWith("{")) {
+            JSONObject err = new JSONObject();
+            err.put("ok", false);
+            err.put("error", "Unexpected non-JSON response (HTTP " + code + ")");
+            return err;
+        }
+        return new JSONObject(raw);
     }
 }

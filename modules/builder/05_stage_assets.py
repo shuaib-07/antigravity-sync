@@ -33,7 +33,7 @@ def stage_assets(staging_dir, no_bypass=False):
         web_build_script = os.path.join(web_src, "build.sh")
         if os.path.isfile(web_build_script):
             print(f"[*] Building web bundles via {web_build_script}...")
-            subprocess.check_call(["bash", web_build_script], cwd=PROJECT_ROOT)
+            subprocess.check_call(["bash", "web/build.sh"], cwd=PROJECT_ROOT)
 
         print(f"[*] Staging web assets from {web_src} -> {web_dst}...")
         if os.path.exists(web_dst):
@@ -56,7 +56,7 @@ def stage_assets(staging_dir, no_bypass=False):
     manifest_file = os.path.join(env_src, "manifest.json")
     if not os.path.isfile(manifest_file):
         print(f"[*] env manifest missing, building env assets...")
-        subprocess.check_call(["bash", os.path.join(PROJECT_ROOT, "env", "build.sh"), "assets"])
+        subprocess.check_call(["bash", "env/build.sh", "assets"], cwd=PROJECT_ROOT)
     if os.path.exists(env_dst):
         shutil.rmtree(env_dst)
     shutil.copytree(env_src, env_dst)

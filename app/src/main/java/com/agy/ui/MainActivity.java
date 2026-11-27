@@ -353,6 +353,28 @@ public class MainActivity extends Activity
         if (intent == null) {
             return;
         }
+        android.net.Uri data = intent.getData();
+        if (data != null && "antigravity-sync".equals(data.getScheme()) && "pair".equals(data.getHost())) {
+            final String lanUrl = data.getQueryParameter("url");
+            final String remoteUrl = data.getQueryParameter("remote");
+            final String code = data.getQueryParameter("code");
+            if (code != null && !code.isEmpty() && ((lanUrl != null && !lanUrl.isEmpty()) || (remoteUrl != null && !remoteUrl.isEmpty()))) {
+                new Thread(() -> {
+                    try {
+                        com.agy.sync.RemoteSyncManager mgr = com.agy.sync.RemoteSyncManager.getInstance(getApplicationContext());
+                        if (lanUrl != null && !lanUrl.isEmpty()) {
+                            org.json.JSONObject res = mgr.pairWithCode(lanUrl, code);
+                            if (res != null && res.optBoolean("ok", false)) return;
+                        }
+                        if (remoteUrl != null && !remoteUrl.isEmpty()) {
+                            mgr.pairWithCode(remoteUrl, code);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }, "qr-pair").start();
+            }
+            return;
+        }
         String hostId = intent.getStringExtra(com.agy.gateway.handlers.NotificationHandler.EXTRA_SYNC_HOST_ID);
         String convId = intent.getStringExtra(com.agy.gateway.handlers.NotificationHandler.EXTRA_SYNC_CONV_ID);
         if (hostId == null || hostId.isEmpty() || convId == null || convId.isEmpty()) {

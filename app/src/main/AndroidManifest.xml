@@ -73,11 +73,18 @@
         -->
         <activity
             android:name="com.agy.ui.MainActivity"
-            android:exported="false"
+            android:exported="true"
             android:theme="@style/SplashTheme"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|density"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="antigravity-sync" android:host="pair" />
+            </intent-filter>
+        </activity>
 
         <!-- No deep-link intent-filter: the core's OAuth success URL is left
              untouched and the app never intercepts the browser handoff, so the

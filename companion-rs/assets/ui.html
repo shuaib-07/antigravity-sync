@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Antigravity Sync</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --card: #0c0c0f;
+      --muted: #18181b;
+      --border: #27272a;
+      --fg: #fafafa;
+      --fg-muted: #a1a1aa;
+      --primary: #fafafa;
+      --primary-fg: #09090b;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --radius: 12px;
+      --font: "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font);
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      overflow-x: hidden;
+      color-scheme: dark;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+    .shell {
+      max-width: 540px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    /* Rust/UI Header */
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 30px; height: 30px;
+      border-radius: 8px;
+      background: #121620;
+      border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 11px; color: var(--fg-muted); }
+
+    /* Rust/UI Badge */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--muted); color: var(--fg-muted);
+    }
+    .badge.ok { border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.12); color: #86efac; }
+    .badge.warn { border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.12); color: #fcd34d; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    /* Rust/UI Card */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-title { font-size: 13px; font-weight: 600; }
+    .card-desc { font-size: 12px; color: var(--fg-muted); line-height: 1.4; }
+
+    /* Rust/UI Button */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 12px; border-radius: 8px;
+      font-family: inherit; font-size: 12px; font-weight: 500;
+      cursor: pointer; transition: opacity .15s, background .15s;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .btn:hover { opacity: .88; }
+    .btn-primary { background: var(--primary); color: var(--primary-fg); }
+    .btn-secondary { background: var(--muted); color: var(--fg); border-color: var(--border); }
+    .btn-ghost { background: transparent; color: var(--fg-muted); border-color: transparent; }
+    .btn-ghost:hover { background: var(--muted); color: var(--fg); }
+
+    /* Rust/UI Switch */
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      cursor: pointer;
+    }
+    .switch {
+      width: 36px; height: 20px; border-radius: 999px;
+      background: var(--border); position: relative; transition: background .15s;
+      flex-shrink: 0;
+    }
+    .switch.on { background: var(--green); }
+    .switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 16px; height: 16px; border-radius: 50%;
+      background: #fff; transition: transform .15s;
+    }
+    .switch.on::after { transform: translateX(16px); }
+
+    .pair-grid { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .pair-code {
+      font-size: 32px; font-weight: 700; letter-spacing: 0.12em;
+      font-variant-numeric: tabular-nums;
+      margin: 2px 0 4px;
+    }
+    .qr-box {
+      width: 156px; height: 156px; border-radius: 10px;
+      overflow: hidden; background: #fff; padding: 4px; flex-shrink: 0;
+      border: 1px solid var(--border);
+    }
+    .qr-box svg { width: 100%; height: 100%; display: block; }
+    .meta-line { font-size: 11px; color: var(--fg-muted); user-select: text; word-break: break-all; }
+
+    .hub-list { display: flex; flex-direction: column; gap: 6px; }
+    .hub-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 8px;
+      background: var(--muted); border: 1px solid var(--border);
+    }
+    .hub-name { font-size: 12px; font-weight: 500; }
+    .hub-sub { font-size: 11px; color: var(--fg-muted); }
+
+    .footer {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-top: 4px;
+    }
+    .steps { display: flex; gap: 6px; margin-bottom: 4px; }
+    .step-pill {
+      flex: 1; height: 4px; border-radius: 999px; background: var(--border);
+    }
+    .step-pill.active { background: var(--fg); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="hdr">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="18" height="18" viewBox="0 0 180 180" fill="none">
+            <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" fill="#ffffff"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Antigravity Sync</div>
+          <div class="brand-sub" id="hdr-host">Connecting...</div>
+        </div>
+      </div>
+      <span class="badge ok" id="hdr-badge"><span class="dot"></span><span id="hdr-hubs">0 Hubs</span></span>
+    </div>
+
+    <div id="view-root"></div>
+  </div>
+
+  <script>
+    var S = null;
+    var wizardStep = null;
+    var wizardStartDevices = 0;
+    var autoWizardChecked = false;
+
+    async function api(path, body) {
+      var opt = body !== undefined
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { method: 'GET' };
+      var r = await fetch(path, opt);
+      return r.json();
+    }
+
+    async function loadState() {
+      try {
+        S = await api('/ui/api/state');
+        if (!autoWizardChecked) {
+          autoWizardChecked = true;
+          if (S.showWizard) {
+            wizardStep = 0;
+            wizardStartDevices = S.deviceCount || 0;
+          }
+        }
+        render();
+      } catch (_) {}
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    function render() {
+      if (!S) return;
+      document.getElementById('hdr-host').textContent = S.hostname + ' · ' + (S.deviceCount || 0) + ' paired device(s)';
+      document.getElementById('hdr-hubs').textContent = (S.hubs ? S.hubs.length : 0) + ' Active';
+
+      var root = document.getElementById('view-root');
+      if (wizardStep !== null) {
+        renderWizard(root);
+        return;
+      }
+
+      var tunnelBadgeCls = S.remoteUrl ? 'badge ok' : (S.tunnelRunning ? 'badge warn' : 'badge');
+      var hubsHtml = '';
+      if (!S.hubs || !S.hubs.length) {
+        hubsHtml = '<div class="card-desc">No active Antigravity or IDE windows detected yet.</div>';
+      } else {
+        hubsHtml = '<div class="hub-list">' + S.hubs.map(function (h) {
+          var sub = h.httpPort === 0 ? 'ACP stdio (local only)' : ('Port ' + h.httpPort + (h.workspace ? ' · ' + h.workspace : ''));
+          return '<div class="hub-row"><div><div class="hub-name">' + esc(h.appName) + '</div><div class="hub-sub">' + esc(sub) + '</div></div>' +
+                 '<span class="badge ok"><span class="dot"></span>Live</span></div>';
+        }).join('') + '</div>';
+      }
+
+      root.innerHTML =
+        '<div class="card">' +
+          '<div class="pair-grid">' +
+            '<div style="flex:1;min-width:0">' +
+              '<div class="card-desc">Pairing Code</div>' +
+              '<div class="pair-code">' + esc(S.code) + '</div>' +
+              '<div class="meta-line">LAN: ' + esc(S.lanUrl) + '</div>' +
+              (S.remoteUrl ? '<div class="meta-line" style="margin-top:3px">Remote: ' + esc(S.remoteUrl) + '</div>' : '') +
+              '<div style="display:flex;gap:8px;margin-top:10px">' +
+                '<button class="btn btn-secondary" onclick="newCode()">New Code</button>' +
+                (S.remoteUrl ? '<button class="btn btn-secondary" onclick="copyText(\'' + esc(S.remoteUrl) + '\', this)">Copy Remote URL</button>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="qr-box">' + (S.qrSvg || '') + '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="card-hdr">' +
+            '<div><div class="card-title">Remote Access (Away From Home)</div><div class="card-desc">Encrypted Cloudflare Quick Tunnel for 5G / external Wi-Fi</div></div>' +
+            '<span class="' + tunnelBadgeCls + '"><span class="dot"></span>' + esc(S.tunnelStatus) + '</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px">' +
+            (!S.tunnelRunning
+              ? '<button class="btn btn-primary" onclick="toggleTunnel(true)">Enable Remote Access</button>'
+              : '<button class="btn btn-secondary" onclick="toggleTunnel(false)">Stop Tunnel</button>') +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="card-hdr"><div class="card-title">Live IDE Hubs</div></div>' +
+          hubsHtml +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="switch-row" onclick="toggleAutostart()">' +
+            '<div><div class="card-title">Start on Windows Login</div><div class="card-desc">Runs quietly in your taskbar hidden icons</div></div>' +
+            '<div class="switch' + (S.autostart ? ' on' : '') + '"></div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="footer">' +
+          '<button class="btn btn-ghost" onclick="openWizard()">Setup Wizard</button>' +
+          '<button class="btn btn-secondary" onclick="quitApp()">Quit</button>' +
+        '</div>';
+    }
+
+    function renderWizard(root) {
+      var pills = [0,1,2].map(function (i) {
+        return '<div class="step-pill' + (i <= wizardStep ? ' active' : '') + '"></div>';
+      }).join('');
+
+      var body = '';
+      if (wizardStep === 0) {
+        body =
+          '<div class="card-title" style="font-size:16px">Welcome to Antigravity Sync</div>' +
+          '<div class="card-desc">Connect your Android Antigravity app to live Antigravity, Antigravity IDE, and VS Code sessions on ' + esc(S.hostname) + '.</div>' +
+          '<div class="switch-row" style="padding-top:6px" onclick="toggleAutostart()">' +
+            '<div><div class="card-title">Start on Windows Login</div><div class="card-desc">Keep sync ready in the system tray</div></div>' +
+            '<div class="switch' + (S.autostart ? ' on' : '') + '"></div>' +
+          '</div>' +
+          '<div class="footer" style="margin-top:8px">' +
+            '<button class="btn btn-ghost" onclick="finishWizard()">Skip</button>' +
+            '<button class="btn btn-primary" onclick="wizardStep=1;render()">Next: Remote Access →</button>' +
+          '</div>';
+      } else if (wizardStep === 1) {
+        body =
+          '<div class="card-title" style="font-size:16px">Connection Mode</div>' +
+          '<div class="card-desc">Use local Wi-Fi (LAN) at home, or enable a zero-account Cloudflare Remote Tunnel to connect over 5G anywhere.</div>' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0">' +
+            '<span class="badge ' + (S.remoteUrl ? 'ok' : (S.tunnelRunning ? 'warn' : '')) + '"><span class="dot"></span>' + esc(S.tunnelStatus) + '</span>' +
+            (!S.tunnelRunning
+              ? '<button class="btn btn-primary" onclick="toggleTunnel(true)">Enable Remote Access</button>'
+              : '<button class="btn btn-secondary" onclick="toggleTunnel(false)">Stop Tunnel</button>') +
+          '</div>' +
+          (S.remoteUrl ? '<div class="meta-line">Remote URL: ' + esc(S.remoteUrl) + '</div>' : '') +
+          '<div class="footer" style="margin-top:8px">' +
+            '<button class="btn btn-secondary" onclick="wizardStep=0;render()">← Back</button>' +
+            '<button class="btn btn-primary" onclick="wizardStartDevices=S.deviceCount||0;wizardStep=2;render()">Next: Pair Phone →</button>' +
+          '</div>';
+      } else {
+        var pairedOk = (S.deviceCount || 0) > wizardStartDevices;
+        body =
+          '<div class="card-title" style="font-size:16px">Pair Your Android Phone</div>' +
+          '<div class="pair-grid">' +
+            '<div>' +
+              '<div class="card-desc">1. Open Antigravity on your phone<br>2. Settings (⚙) → Remote PC → Scan QR</div>' +
+              '<div class="pair-code">' + esc(S.code) + '</div>' +
+              '<div class="meta-line">LAN: ' + esc(S.lanUrl) + '</div>' +
+              (S.remoteUrl ? '<div class="meta-line">Remote: ' + esc(S.remoteUrl) + '</div>' : '') +
+              (pairedOk ? '<div style="margin-top:8px"><span class="badge ok"><span class="dot"></span>Phone paired!</span></div>' : '') +
+            '</div>' +
+            '<div class="qr-box">' + (S.qrSvg || '') + '</div>' +
+          '</div>' +
+          '<div class="footer" style="margin-top:8px">' +
+            '<button class="btn btn-secondary" onclick="wizardStep=1;render()">← Back</button>' +
+            '<button class="btn btn-primary" onclick="finishWizard()">Finish Setup</button>' +
+          '</div>';
+      }
+
+      root.innerHTML = '<div class="card"><div class="steps">' + pills + '</div>' + body + '</div>';
+    }
+
+    async function newCode() { await api('/ui/api/new-code', {}); await loadState(); }
+    async function toggleTunnel(en) { await api('/ui/api/tunnel', { enabled: en }); await loadState(); }
+    async function toggleAutostart() { await api('/ui/api/autostart', { enabled: !(S && S.autostart) }); await loadState(); }
+    async function finishWizard() { await api('/ui/api/wizard-done', {}); wizardStep = null; await loadState(); }
+    function openWizard() { wizardStartDevices = (S && S.deviceCount) || 0; wizardStep = 0; render(); }
+    async function quitApp() { await api('/ui/api/quit', {}); }
+    function copyText(t, btn) {
+      navigator.clipboard && navigator.clipboard.writeText(t);
+      var old = btn.textContent; btn.textContent = 'Copied!';
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    }
+
+    loadState();
+    setInterval(loadState, 1500);
+  </script>
+</body>
+</html>
