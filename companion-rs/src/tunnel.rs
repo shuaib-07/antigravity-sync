@@ -22,7 +22,7 @@ impl TunnelManager {
             state: Arc::new(Mutex::new(TunnelState {
                 running: false,
                 public_url: String::new(),
-                status_text: "Off (LAN only)".to_string(),
+                status_text: "Off".to_string(),
             })),
             child: Arc::new(Mutex::new(None)),
         }
@@ -83,7 +83,7 @@ impl TunnelManager {
 
             if let Ok(mut g) = state.lock() {
                 g.running = true;
-                g.status_text = "Starting tunnel...".to_string();
+                g.status_text = "Starting temporary tunnel...".to_string();
             }
 
             let target = format!("http://127.0.0.1:{}", local_port);
@@ -137,7 +137,7 @@ impl TunnelManager {
                                     if let Ok(mut g) = state_probe.lock() {
                                         if g.running {
                                             g.public_url = url_owned;
-                                            g.status_text = "Online (Remote Tunnel)".to_string();
+                                            g.status_text = "Online (Temporary)".to_string();
                                         }
                                     }
                                 });
@@ -145,7 +145,7 @@ impl TunnelManager {
                         } else if rest.contains(".trycloudflare.com") {
                             if let Ok(mut g) = state.lock() {
                                 g.public_url = rest.trim().to_string();
-                                g.status_text = "Online (Remote Tunnel)".to_string();
+                                g.status_text = "Online (Temporary)".to_string();
                             }
                         }
                     }
@@ -155,7 +155,7 @@ impl TunnelManager {
             if let Ok(mut g) = state.lock() {
                 g.running = false;
                 g.public_url.clear();
-                g.status_text = "Off (LAN only)".to_string();
+                g.status_text = "Off".to_string();
             }
         });
     }
@@ -170,7 +170,7 @@ impl TunnelManager {
         if let Ok(mut g) = self.state.lock() {
             g.running = false;
             g.public_url.clear();
-            g.status_text = "Off (LAN only)".to_string();
+            g.status_text = "Off".to_string();
         }
     }
 }

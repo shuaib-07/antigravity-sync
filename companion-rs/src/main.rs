@@ -28,6 +28,21 @@ fn detect_lan_ip() -> String {
         .unwrap_or_else(|_| "127.0.0.1".to_string())
 }
 
+pub fn detect_tailscale_ip() -> Option<String> {
+    if let Ok(ifaces) = local_ip_address::list_afinet_netifas() {
+        for (_name, ip) in ifaces {
+            if let std::net::IpAddr::V4(v4) = ip {
+                let o = v4.octets();
+                // Tailscale CGNAT range: 100.64.0.0/10
+                if o[0] == 100 && (64..=127).contains(&o[1]) {
+                    return Some(v4.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 fn terminate_existing_instances() {
     let my_pid = std::process::id();
     let mut sys = sysinfo::System::new();
@@ -78,6 +93,7 @@ fn main() {
         .expect("Failed to build reqwest client");
 
     let (ws_tx, _) = broadcast::channel(64);
+    let tunnel = Arc::new(TunnelManager::new());
     let state = AppState {
         antigravity_dir: antigravity_dir.clone(),
         pairing: Arc::new(Mutex::new(pairing_mgr)),
@@ -85,7 +101,7 @@ fn main() {
         gzip_cache: Arc::new(RwLock::new(HashMap::new())),
         http_client,
         ws_tx,
-        tunnel: Arc::new(TunnelManager::new()),
+        tunnel,
         lan_url,
         port,
     };

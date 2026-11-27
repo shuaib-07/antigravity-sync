@@ -34,18 +34,27 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class UpdateChecker {
 
     private static final String TAG = "UpdateChecker";
+    public static final String REPO_URL = "https://github.com/shuaib-07/antigravity-sync";
+    public static final String UPSTREAM_URL = "https://github.com/salmanbappi/antigravity-android";
     private static final String RELEASES_API_URL =
-            "https://api.github.com/repos/salmanbappi/antigravity-android/releases/latest";
+            "https://api.github.com/repos/shuaib-07/antigravity-sync/releases/latest";
     private static final String RELEASES_PAGE_URL =
-            "https://github.com/salmanbappi/antigravity-android/releases";
+            "https://github.com/shuaib-07/antigravity-sync/releases";
     private static final String PREFS_NAME = "agy_update_checker";
     private static final String KEY_LAST_CHECK_MS = "last_check_ms";
     private static final String KEY_SKIPPED_TAG = "skipped_tag";
     private static final long AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L; // 24 hours
     private static final int CONNECT_TIMEOUT_MS = 8000;
-    private static final int READ_TIMEOUT_MS = 8000;
+    private static final int READ_TIMEOUT_MS = 12000;
 
     private static final AtomicBoolean LAUNCH_CHECKED = new AtomicBoolean(false);
+    private static volatile String stateStatus = "idle";
+    private static volatile int stateProgress = 0;
+    private static volatile String stateLatestTag = "";
+    private static volatile String stateApkUrl = "";
+    private static volatile String stateHtmlUrl = RELEASES_PAGE_URL;
+    private static volatile String stateChangelog = "";
+    private static volatile String stateError = "";
 
     public static final class ReleaseInfo {
         public final String tagName;
@@ -84,18 +93,55 @@ public final class UpdateChecker {
         checkAsync(activity, false);
     }
 
-    /** Manual check trigger that always probes GitHub and shows feedback. */
+    /** Manual check trigger that always probes GitHub and notifies native WebView UI. */
     public static void checkManually(final Activity activity) {
         if (activity == null || activity.isFinishing()) {
             return;
         }
-        Toast.makeText(activity, "Checking for updates...", Toast.LENGTH_SHORT).show();
         checkAsync(activity, true);
+    }
+
+    public static String getStateJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("status", stateStatus);
+            o.put("progress", stateProgress);
+            o.put("latestTag", stateLatestTag);
+            o.put("apkUrl", stateApkUrl);
+            o.put("htmlUrl", stateHtmlUrl);
+            o.put("changelog", stateChangelog);
+            o.put("error", stateError);
+            o.put("currentVersion", RuntimeConfig.APP_VERSION_NAME);
+        } catch (Exception ignored) {
+        }
+        return o.toString();
+    }
+
+    private static void emitState(final Activity activity) {
+        if (activity == null) return;
+        final String json = getStateJson();
+        new Handler(Looper.getMainLooper()).post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (activity instanceof MainActivity) {
+                        android.webkit.WebView wv = ((MainActivity) activity).getWebView();
+                        if (wv != null) {
+                            wv.evaluateJavascript("window.__agUpdateState&&window.__agUpdateState(" + json + ");", null);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
     }
 
     private static void checkAsync(final Activity activity, final boolean manual) {
         final Context appCtx = activity.getApplicationContext();
-        final Handler main = new Handler(Looper.getMainLooper());
+        stateStatus = "checking";
+        stateProgress = 0;
+        stateError = "";
+        emitState(activity);
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -105,42 +151,136 @@ public final class UpdateChecker {
                     prefs.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply();
 
                     if (info == null || info.tagName.isEmpty()) {
-                        if (manual) {
-                            postToast(main, appCtx, "No releases found on GitHub yet.");
-                        }
+                        stateStatus = manual ? "up_to_date" : "idle";
+                        stateLatestTag = "";
+                        stateChangelog = "No releases published on GitHub yet.";
+                        emitState(activity);
                         return;
                     }
 
                     final String current = RuntimeConfig.APP_VERSION_NAME;
                     final boolean newer = compareVersions(info.tagName, current) > 0;
+                    stateLatestTag = info.tagName;
+                    stateApkUrl = !info.standardApkUrl.isEmpty() ? info.standardApkUrl : info.htmlUrl;
+                    stateHtmlUrl = info.htmlUrl;
+                    stateChangelog = info.changelogPreview;
+
                     if (!newer) {
-                        if (manual) {
-                            postToast(main, appCtx, "You're up to date (v" + current + ")");
-                        }
+                        stateStatus = "up_to_date";
+                        emitState(activity);
                         return;
                     }
 
                     String skipped = prefs.getString(KEY_SKIPPED_TAG, "");
                     if (!manual && info.tagName.equals(skipped)) {
+                        stateStatus = "idle";
+                        emitState(activity);
                         return;
                     }
 
-                    main.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!activity.isFinishing()) {
-                                showUpdateDialog(activity, info, current);
-                            }
-                        }
-                    });
+                    stateStatus = "available";
+                    emitState(activity);
                 } catch (final Exception e) {
                     Log.d(TAG, "update check skipped/failed: " + e.getMessage());
                     if (manual) {
-                        postToast(main, appCtx, "Update check failed: " + e.getMessage());
+                        stateStatus = "error";
+                        stateError = e.getMessage() != null ? e.getMessage() : "Update check failed";
+                        emitState(activity);
+                    } else {
+                        stateStatus = "idle";
                     }
                 }
             }
         }, "AgyUpdateChecker");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public static void downloadAndInstall(final Activity activity, final String url) {
+        if (activity == null || url == null || url.isEmpty()) return;
+        if ("downloading".equals(stateStatus)) return;
+        stateStatus = "downloading";
+        stateProgress = 0;
+        stateError = "";
+        emitState(activity);
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    String currentUrl = url;
+                    for (int redirects = 0; redirects < 6; redirects++) {
+                        conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                        conn.setReadTimeout(30000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("User-Agent", "AntigravitySync-Android");
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) break;
+                            currentUrl = loc;
+                            continue;
+                        }
+                        break;
+                    }
+                    if (conn == null || conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
+                        throw new Exception("Download failed (HTTP " + (conn != null ? conn.getResponseCode() : 0) + ")");
+                    }
+                    int total = conn.getContentLength();
+                    java.io.File dir = new java.io.File(activity.getCacheDir(), "updates");
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File outFile = new java.io.File(dir, "antigravity-sync-update.apk");
+                    try (java.io.InputStream in = conn.getInputStream();
+                         java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                        byte[] buf = new byte[16384];
+                        long read = 0;
+                        int n;
+                        int lastPct = -1;
+                        while ((n = in.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                            read += n;
+                            if (total > 0) {
+                                int pct = (int) Math.min(100L, (read * 100L) / total);
+                                if (pct != lastPct && (pct % 4 == 0 || pct == 100)) {
+                                    lastPct = pct;
+                                    stateProgress = pct;
+                                    emitState(activity);
+                                }
+                            }
+                        }
+                    }
+                    stateProgress = 100;
+                    stateStatus = "ready";
+                    emitState(activity);
+
+                    final Uri apkUri = com.agy.util.AppFileProvider.getUriForFile(activity, outFile);
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                Intent install = new Intent(Intent.ACTION_VIEW);
+                                install.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                                activity.startActivity(install);
+                            } catch (Throwable err) {
+                                stateStatus = "error";
+                                stateError = err.getMessage() != null ? err.getMessage() : "Installer launch failed";
+                                emitState(activity);
+                            }
+                        }
+                    });
+                } catch (Throwable e) {
+                    stateStatus = "error";
+                    stateError = e.getMessage() != null ? e.getMessage() : "Download failed";
+                    emitState(activity);
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }, "AgyUpdateDownloader");
         t.setDaemon(true);
         t.start();
     }
@@ -157,6 +297,9 @@ public final class UpdateChecker {
             conn.setRequestProperty("User-Agent", "Antigravity-Android/" + RuntimeConfig.APP_VERSION_NAME);
 
             int code = conn.getResponseCode();
+            if (code == 404) {
+                return null;
+            }
             if (code != 200) {
                 throw new Exception("GitHub HTTP " + code);
             }

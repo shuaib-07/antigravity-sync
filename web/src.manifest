@@ -68,3 +68,6 @@ src/patches/remote_sync/panel.js
 
 bundle iife patches/account_switcher.js
 src/patches/account_switcher/install.js
+
+bundle iife patches/about_updates.js
+src/patches/about_updates/panel.js

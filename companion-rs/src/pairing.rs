@@ -64,7 +64,7 @@ impl PairingManager {
             .or_else(|_| std::env::var("HOSTNAME"))
             .unwrap_or_else(|_| "Desktop".to_string());
 
-        let state = if let Ok(raw) = fs::read_to_string(&store_path) {
+        let mut state = if let Ok(raw) = fs::read_to_string(&store_path) {
             if let Ok(mut parsed) = serde_json::from_str::<PairingState>(&raw) {
                 if parsed.host_id.is_empty() {
                     parsed.host_id = Uuid::new_v4().to_string();
@@ -87,6 +87,23 @@ impl PairingManager {
                 devices: HashMap::new(),
             }
         };
+
+        // Deduplicate existing entries with the same device_name, keeping the newest one.
+        let mut by_name: HashMap<String, PairedDevice> = HashMap::new();
+        for dev in state.devices.into_values() {
+            let key = dev.device_name.trim().to_lowercase();
+            let replace = by_name
+                .get(&key)
+                .map(|existing| dev.paired_at > existing.paired_at)
+                .unwrap_or(true);
+            if replace {
+                by_name.insert(key, dev);
+            }
+        }
+        state.devices = by_name
+            .into_values()
+            .map(|d| (d.device_id.clone(), d))
+            .collect();
 
         let mgr = Self {
             store_path,
@@ -151,6 +168,12 @@ impl PairingManager {
             device_name.trim().to_string()
         };
 
+        // Replace any previous pairing entry for the same device name so re-pairing doesn't duplicate.
+        let dev_key = dev_name.to_lowercase();
+        self.state
+            .devices
+            .retain(|_, d| d.device_name.trim().to_lowercase() != dev_key);
+
         self.state.devices.insert(
             device_id.clone(),
             PairedDevice {
@@ -179,16 +202,26 @@ impl PairingManager {
         self.state.devices.values().any(|d| d.token_hash == target_hash)
     }
 
-    pub fn build_pairing_uri(&self, lan_url: &str, remote_url: &str, code: &str) -> String {
+    pub fn revoke_device(&mut self, device_id: &str) -> bool {
+        let removed = self.state.devices.remove(device_id).is_some();
+        if removed {
+            if let Ok(json) = serde_json::to_string_pretty(&self.state) {
+                let _ = fs::write(&self.store_path, json);
+            }
+        }
+        removed
+    }
+
+    pub fn build_pairing_uri(&self, lan_url: &str, tailscale_url: &str, code: &str) -> String {
         let mut uri = format!(
             "antigravity-sync://pair?url={}&code={}&name={}",
             urlencoding::encode(lan_url),
             urlencoding::encode(code),
             urlencoding::encode(&self.state.hostname),
         );
-        if !remote_url.is_empty() {
+        if !tailscale_url.is_empty() {
             uri.push_str("&remote=");
-            uri.push_str(&urlencoding::encode(remote_url));
+            uri.push_str(&urlencoding::encode(tailscale_url));
         }
         uri
     }

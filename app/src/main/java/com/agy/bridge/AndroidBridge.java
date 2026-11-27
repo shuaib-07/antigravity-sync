@@ -236,6 +236,14 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
+    public String pairRemoteHostWithFallback(String token, String lanUrl, String remoteUrl, String code) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{\"ok\":false,\"error\":\"Unauthorized\"}";
+        }
+        return remoteSync.pairWithCode(lanUrl, remoteUrl, code).toString();
+    }
+
+    @JavascriptInterface
     public String discoverRemoteHosts(String token, String relayUrl, String googleIdToken) {
         if (!matchesNativeBridgeToken(token)) {
             return "{\"ok\":false,\"error\":\"Unauthorized\"}";
@@ -257,6 +265,54 @@ public final class AndroidBridge {
             return "{\"ok\":false,\"entries\":[]}";
         }
         return remoteSync.fetchTranscript(hostId, conversationId).toString();
+    }
+
+    @JavascriptInterface
+    public String getAppInfo(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{}";
+        }
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("appName", com.agy.BuildConfig.APP_NAME);
+            o.put("versionName", com.agy.BuildConfig.APP_VERSION_NAME);
+            o.put("versionCode", com.agy.BuildConfig.APP_VERSION_CODE);
+            o.put("packageId", com.agy.BuildConfig.APPLICATION_ID);
+            o.put("repoUrl", com.agy.ui.UpdateChecker.REPO_URL);
+            o.put("upstreamUrl", com.agy.ui.UpdateChecker.UPSTREAM_URL);
+        } catch (Exception ignored) {
+        }
+        return o.toString();
+    }
+
+    @JavascriptInterface
+    public String getUpdateState(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return "{}";
+        }
+        return com.agy.ui.UpdateChecker.getStateJson();
+    }
+
+    @JavascriptInterface
+    public void checkForUpdates(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act != null) {
+            com.agy.ui.UpdateChecker.checkManually(act);
+        }
+    }
+
+    @JavascriptInterface
+    public void downloadAndInstallUpdate(String token, String apkUrl) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act != null) {
+            com.agy.ui.UpdateChecker.downloadAndInstall(act, apkUrl);
+        }
     }
 
     @JavascriptInterface

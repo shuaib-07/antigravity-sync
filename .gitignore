@@ -5,6 +5,16 @@ cache/
 *.apk
 *.dex
 *.class
+*.msi
+*.wixpdb
+*.wixobj
+*.exe
+
+# Environment and local secrets
+.env
+.env.local
+*.jks
+*.keystore.bak
 
 # Archives and binaries
 *.tar
@@ -37,3 +47,5 @@ standalone_runtime/
 .vscode/
 .wix/
 companion-rs/target/
+
+/ignore

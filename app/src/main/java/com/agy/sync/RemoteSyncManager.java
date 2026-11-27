@@ -65,22 +65,61 @@ public final class RemoteSyncManager implements RemoteSyncClient.Listener {
         client.start();
     }
 
+    private static String normalizeUrl(String raw) {
+        if (raw == null) return "";
+        String t = raw.trim();
+        while (t.endsWith("/")) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return t;
+    }
+
     public JSONObject pairWithCode(String baseUrl, String code) {
+        return pairWithCode(baseUrl, "", code);
+    }
+
+    public JSONObject pairWithCode(String lanUrl, String remoteUrl, String code) {
         JSONObject out = new JSONObject();
         try {
-            String normalized = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+            String normLan = normalizeUrl(lanUrl);
+            String normRemote = normalizeUrl(remoteUrl);
             JSONObject body = new JSONObject();
             body.put("code", code.trim());
             body.put("deviceName", Build.MODEL != null ? Build.MODEL : "Android");
 
-            JSONObject resp = RemoteSyncClient.postJson(normalized + "/pair", null, body);
+            JSONObject resp = null;
+            Exception lastErr = null;
+            if (!normLan.isEmpty()) {
+                try {
+                    resp = RemoteSyncClient.postJson(normLan + "/pair", null, body);
+                } catch (Exception e) {
+                    lastErr = e;
+                }
+            }
+            if ((resp == null || !resp.optBoolean("ok", false)) && !normRemote.isEmpty() && !normRemote.equals(normLan)) {
+                try {
+                    resp = RemoteSyncClient.postJson(normRemote + "/pair", null, body);
+                } catch (Exception e) {
+                    lastErr = e;
+                }
+            }
+            if (resp == null) {
+                throw lastErr != null ? lastErr : new IllegalArgumentException("No URL provided");
+            }
             if (!resp.optBoolean("ok", false)) {
                 return resp;
+            }
+            String storedLan = normLan;
+            String storedRemote = normRemote;
+            if (storedRemote.isEmpty() && (storedLan.startsWith("http://100.") || storedLan.contains(".trycloudflare.com"))) {
+                storedRemote = storedLan;
+                storedLan = "";
             }
             SyncHostStore.HostRecord rec = new SyncHostStore.HostRecord(
                     resp.getString("hostId"),
                     resp.optString("hostname", "PC"),
-                    normalized,
+                    storedLan,
+                    storedRemote,
                     resp.getString("token")
             );
             store.upsert(rec);
@@ -148,6 +187,13 @@ public final class RemoteSyncManager implements RemoteSyncClient.Listener {
         store.remove(hostId);
     }
 
+    private static String pickActiveHttpBase(RemoteSyncClient client) {
+        String active = client.getActiveBaseUrl();
+        if (active != null && !active.isEmpty()) return active;
+        if (!client.getHost().baseUrl.isEmpty()) return client.getHost().baseUrl;
+        return client.getHost().remoteUrl;
+    }
+
     public JSONObject sendPrompt(String hostId, String conversationId, String text) {
         RemoteSyncClient client = clients.get(hostId);
         JSONObject err = new JSONObject();
@@ -159,12 +205,13 @@ public final class RemoteSyncManager implements RemoteSyncClient.Listener {
             }
             return err;
         }
-        if (!client.getHost().baseUrl.isEmpty() && !client.getHost().token.isEmpty() && !client.isViaRelay()) {
+        String httpBase = pickActiveHttpBase(client);
+        if (!httpBase.isEmpty() && !client.getHost().token.isEmpty() && !client.isViaRelay()) {
             try {
                 JSONObject body = new JSONObject();
                 body.put("text", text);
                 return RemoteSyncClient.postJson(
-                        client.getHost().baseUrl + "/sessions/" + conversationId + "/prompt",
+                        httpBase + "/sessions/" + conversationId + "/prompt",
                         client.getHost().token,
                         body
                 );
@@ -188,10 +235,11 @@ public final class RemoteSyncManager implements RemoteSyncClient.Listener {
         if (client == null) {
             return new JSONObject();
         }
-        if (!client.getHost().baseUrl.isEmpty() && !client.getHost().token.isEmpty() && !client.isViaRelay()) {
+        String httpBase = pickActiveHttpBase(client);
+        if (!httpBase.isEmpty() && !client.getHost().token.isEmpty() && !client.isViaRelay()) {
             try {
                 JSONObject resp = RemoteSyncClient.getJson(
-                        client.getHost().baseUrl + "/sessions/" + conversationId + "/transcript?offset=0",
+                        httpBase + "/sessions/" + conversationId + "/transcript?offset=0",
                         client.getHost().token
                 );
                 JSONArray entries = resp.optJSONArray("entries");
@@ -223,9 +271,11 @@ public final class RemoteSyncManager implements RemoteSyncClient.Listener {
                 h.put("hostId", host.hostId);
                 h.put("hostname", host.hostname);
                 h.put("baseUrl", host.baseUrl);
+                h.put("remoteUrl", host.remoteUrl);
                 h.put("token", host.token);
                 h.put("relayUrl", host.relayUrl);
                 RemoteSyncClient client = clients.get(host.hostId);
+                h.put("activeUrl", client != null ? client.getActiveBaseUrl() : "");
                 h.put("viaRelay", client != null && client.isViaRelay());
                 h.put("connected", Boolean.TRUE.equals(connectionState.get(host.hostId)));
                 JSONArray hubs = hostHubs.get(host.hostId);

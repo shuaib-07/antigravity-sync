@@ -6,7 +6,8 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::autostart::{is_autostart_enabled, set_autostart};
-use crate::discovery::HubInfo;
+use crate::detect_tailscale_ip;
+use crate::discovery::{list_all_sessions, HubInfo};
 use crate::server::AppState;
 
 #[cfg(windows)]
@@ -58,6 +59,9 @@ pub struct CompanionApp {
     autostart: bool,
     cached_qr_uri: String,
     cached_qr_tex: Option<egui::TextureHandle>,
+    update_info: std::sync::Arc<std::sync::Mutex<(String, Option<String>)>>,
+    show_tailscale_guide: bool,
+    tailscale_url: String,
     logo_tex: Option<egui::TextureHandle>,
     cached_hubs: Vec<HubInfo>,
     last_refresh: std::time::Instant,
@@ -99,16 +103,16 @@ fn apply_dark_zinc_style(ctx: &egui::Context) {
     visuals.extreme_bg_color = BG_CANVAS;
     visuals.faint_bg_color = BG_MUTED;
     visuals.widgets.noninteractive.bg_fill = BG_CARD;
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, BORDER_ZINC);
-    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, FG_PRIMARY);
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER_ZINC);
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, FG_PRIMARY);
     visuals.widgets.inactive.bg_fill = BG_MUTED;
     visuals.widgets.inactive.weak_bg_fill = BG_MUTED;
-    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, BORDER_ZINC);
-    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, FG_PRIMARY);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER_ZINC);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, FG_PRIMARY);
     visuals.widgets.inactive.rounding = egui::Rounding::same(8.0);
     visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(39, 39, 42);
     visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(39, 39, 42);
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(63, 63, 70));
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(63, 63, 70));
     visuals.widgets.hovered.rounding = egui::Rounding::same(8.0);
     visuals.widgets.active.bg_fill = egui::Color32::from_rgb(52, 52, 58);
     visuals.widgets.active.rounding = egui::Rounding::same(8.0);
@@ -127,7 +131,7 @@ fn apply_dark_zinc_style(ctx: &egui::Context) {
 fn card_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_CARD)
-        .stroke(egui::Stroke::new(1.0, BORDER_ZINC))
+        .stroke(egui::Stroke::new(1.0_f32, BORDER_ZINC))
         .rounding(egui::Rounding::same(12.0))
         .inner_margin(egui::Margin::same(14.0))
 }
@@ -150,7 +154,7 @@ fn badge(ui: &mut egui::Ui, text: &str, tone: u8) {
     };
     egui::Frame::none()
         .fill(fill)
-        .stroke(egui::Stroke::new(1.0, stroke))
+        .stroke(egui::Stroke::new(1.0_f32, stroke))
         .rounding(egui::Rounding::same(99.0))
         .inner_margin(egui::Margin::symmetric(9.0, 3.0))
         .show(ui, |ui| {
@@ -196,7 +200,7 @@ fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
         egui::Button::new(egui::RichText::new(label).size(12.0).color(FG_PRIMARY))
             .fill(BG_MUTED)
-            .stroke(egui::Stroke::new(1.0, BORDER_ZINC))
+            .stroke(egui::Stroke::new(1.0_f32, BORDER_ZINC))
             .rounding(egui::Rounding::same(8.0))
             .min_size(egui::vec2(0.0, 30.0)),
     )
@@ -222,13 +226,11 @@ impl CompanionApp {
         let ctx_menu = ctx.clone();
         let open_id_bg = menu_open_id.clone();
         let quit_id_bg = menu_quit_id.clone();
-        let tunnel_bg = state.tunnel.clone();
         std::thread::spawn(move || {
             while let Ok(event) = MenuEvent::receiver().recv() {
                 if event.id == open_id_bg {
                     restore_window(&ctx_menu);
                 } else if event.id == quit_id_bg {
-                    tunnel_bg.stop();
                     std::process::exit(0);
                 }
             }
@@ -258,11 +260,17 @@ impl CompanionApp {
         let logo_img = egui::ColorImage::from_rgba_unmultiplied([64, 64], logo_rgba);
         let logo_tex = Some(ctx.load_texture("agy_logo", logo_img, egui::TextureOptions::LINEAR));
 
+        let initial_ts = detect_tailscale_ip()
+            .map(|ip| format!("http://{}:{}", ip, state.port))
+            .unwrap_or_default();
         Self {
             state,
             rt_handle,
             _tray: tray,
             autostart: is_autostart_enabled(),
+            update_info: std::sync::Arc::new(std::sync::Mutex::new((String::from("Check GitHub Releases for updates"), None))),
+            show_tailscale_guide: false,
+            tailscale_url: initial_ts,
             cached_qr_uri: String::new(),
             cached_qr_tex: None,
             logo_tex,
@@ -318,9 +326,7 @@ impl CompanionApp {
         hostname: &str,
         code: &str,
         device_count: usize,
-        remote_url: &str,
-        tunnel_status: &str,
-        tunnel_running: bool,
+        tailscale_url: &str,
     ) {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -373,26 +379,22 @@ impl CompanionApp {
                     });
                 }
                 1 => {
-                    ui.label(egui::RichText::new("Connection Mode").size(16.0).strong().color(FG_PRIMARY));
+                    ui.label(egui::RichText::new("Connection Mode (LAN or Tailscale)").size(16.0).strong().color(FG_PRIMARY));
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new("Use local Wi-Fi at home, or enable a zero-account Cloudflare Remote Tunnel to connect over 5G anywhere.").size(12.5).color(FG_MUTED));
+                    ui.label(egui::RichText::new("Use Local LAN Wi-Fi at home, or install Tailscale (100% Free) on PC & phone with the same account for permanent remote access anywhere.").size(12.5).color(FG_MUTED));
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        let tone = if !remote_url.is_empty() { 1 } else if tunnel_running { 2 } else { 0 };
-                        badge(ui, tunnel_status, tone);
+                        let ts_ok = !tailscale_url.is_empty();
+                        badge(ui, if ts_ok { "Tailscale Online" } else { "Tailscale Not Detected" }, if ts_ok { 1 } else { 0 });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if !tunnel_running {
-                                if primary_button(ui, "Enable Remote Access").clicked() {
-                                    self.state.tunnel.start(self.state.port);
-                                }
-                            } else if secondary_button(ui, "Stop Tunnel").clicked() {
-                                self.state.tunnel.stop();
+                            if secondary_button(ui, "Download Tailscale").clicked() {
+                                let _ = std::process::Command::new("cmd").args(["/C", "start", "https://tailscale.com/download/windows"]).spawn();
                             }
                         });
                     });
-                    if !remote_url.is_empty() {
+                    if !tailscale_url.is_empty() {
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new(format!("Remote URL: {}", remote_url)).size(11.5).color(FG_MUTED));
+                        ui.label(egui::RichText::new(format!("Tailscale URL: {}", tailscale_url)).size(11.5).color(FG_MUTED));
                     }
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
@@ -412,13 +414,13 @@ impl CompanionApp {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.label(egui::RichText::new("1. Open Antigravity on your phone").size(12.0).color(FG_MUTED));
+                            ui.label(egui::RichText::new("1. Open Antigravity Sync on your phone").size(12.0).color(FG_MUTED));
                             ui.label(egui::RichText::new("2. Settings (⚙) -> Remote PC -> Scan QR").size(12.0).color(FG_MUTED));
                             ui.add_space(6.0);
                             ui.label(egui::RichText::new(code).size(28.0).strong().monospace().color(FG_PRIMARY));
                             ui.label(egui::RichText::new(format!("LAN: {}", self.state.lan_url)).size(11.0).color(FG_MUTED));
-                            if !remote_url.is_empty() {
-                                ui.label(egui::RichText::new(format!("Remote: {}", remote_url)).size(11.0).color(FG_MUTED));
+                            if !tailscale_url.is_empty() {
+                                ui.label(egui::RichText::new(format!("Tailscale: {}", tailscale_url)).size(11.0).color(FG_MUTED));
                             }
                             if device_count > self.wizard_start_devices {
                                 ui.add_space(6.0);
@@ -472,27 +474,33 @@ impl eframe::App for CompanionApp {
             self.cached_hubs = self
                 .rt_handle
                 .block_on(async { self.state.snapshot.read().await.hubs.clone() });
+            self.tailscale_url = detect_tailscale_ip()
+                .map(|ip| format!("http://{}:{}", ip, self.state.port))
+                .unwrap_or_default();
         }
 
-        let (hostname, code, device_count, pairing_uri, remote_url, tunnel_status, tunnel_running) = {
-            let t = self
-                .state
-                .tunnel
-                .state
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or_default();
+        let (tunnel_running, tunnel_url, tunnel_status) = self
+            .state
+            .tunnel
+            .state
+            .lock()
+            .map(|g| (g.running, g.public_url.clone(), g.status_text.clone()))
+            .unwrap_or_default();
+        let tailscale_url = self.tailscale_url.clone();
+        let effective_remote = if !tunnel_url.is_empty() {
+            tunnel_url.clone()
+        } else {
+            tailscale_url.clone()
+        };
+        let (hostname, code, device_count, pairing_uri) = {
             let mut p = self.state.pairing.lock().unwrap();
             let pending = p.current_code();
-            let uri = p.build_pairing_uri(&self.state.lan_url, &t.public_url, &pending.code);
+            let uri = p.build_pairing_uri(&self.state.lan_url, &effective_remote, &pending.code);
             (
                 p.state.hostname.clone(),
                 pending.code,
                 p.state.devices.len(),
                 uri,
-                t.public_url,
-                t.status_text,
-                t.running,
             )
         };
 
@@ -521,20 +529,25 @@ impl eframe::App for CompanionApp {
 
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     if let Some(step) = self.wizard_step {
-                        self.render_wizard(ui, step, &hostname, &code, device_count, &remote_url, &tunnel_status, tunnel_running);
+                        self.render_wizard(ui, step, &hostname, &code, device_count, &tailscale_url);
                         return;
                     }
 
                     // Pairing Card
                     card_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        let left_w = (ui.available_width() - 166.0).max(160.0);
                         ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
+                            ui.allocate_ui_with_layout(egui::vec2(left_w, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                                ui.set_max_width(left_w);
                                 ui.label(egui::RichText::new("Pairing Code").size(12.0).color(FG_MUTED));
                                 ui.label(egui::RichText::new(&code).size(30.0).strong().monospace().color(FG_PRIMARY));
-                                ui.label(egui::RichText::new(format!("LAN: {}", self.state.lan_url)).size(11.0).color(FG_MUTED));
-                                if !remote_url.is_empty() {
-                                    ui.label(egui::RichText::new(format!("Remote: {}", remote_url)).size(11.0).color(FG_MUTED));
+                                ui.add(egui::Label::new(egui::RichText::new(format!("LAN: {}", self.state.lan_url)).size(11.0).color(FG_MUTED)).wrap());
+                                if !tailscale_url.is_empty() {
+                                    ui.add(egui::Label::new(egui::RichText::new(format!("Tailscale: {}", tailscale_url)).size(11.0).color(FG_MUTED)).wrap());
+                                }
+                                if !tunnel_url.is_empty() {
+                                    ui.add(egui::Label::new(egui::RichText::new(format!("Temp Tunnel: {}", tunnel_url)).size(11.0).color(AMBER_WARN)).wrap());
                                 }
                                 ui.add_space(8.0);
                                 ui.horizontal(|ui| {
@@ -543,10 +556,22 @@ impl eframe::App for CompanionApp {
                                             p.issue_pairing_code(10 * 60 * 1000);
                                         }
                                     }
-                                    if !remote_url.is_empty() {
+                                    let copy_target = if !tunnel_url.is_empty() {
+                                        tunnel_url.clone()
+                                    } else {
+                                        tailscale_url.clone()
+                                    };
+                                    if !copy_target.is_empty() {
                                         let copied = self.copied_until.map(|t| t > std::time::Instant::now()).unwrap_or(false);
-                                        if secondary_button(ui, if copied { "Copied!" } else { "Copy Remote URL" }).clicked() {
-                                            ui.ctx().copy_text(remote_url.clone());
+                                        let copy_lbl = if copied {
+                                            "Copied!"
+                                        } else if !tunnel_url.is_empty() {
+                                            "Copy Tunnel URL"
+                                        } else {
+                                            "Copy Tailscale URL"
+                                        };
+                                        if secondary_button(ui, copy_lbl).clicked() {
+                                            ui.ctx().copy_text(copy_target);
                                             self.copied_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(1400));
                                         }
                                     }
@@ -567,26 +592,95 @@ impl eframe::App for CompanionApp {
                     });
                     ui.add_space(10.0);
 
-                    // Remote Access Card
+                    // Remote Access (Tailscale) Card
                     card_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
+                        let ts_ok = !tailscale_url.is_empty();
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                ui.label(egui::RichText::new("Remote Access (Away From Home)").size(13.0).strong().color(FG_PRIMARY));
-                                ui.label(egui::RichText::new("Encrypted Cloudflare Quick Tunnel for 5G / external Wi-Fi").size(11.5).color(FG_MUTED));
+                                ui.label(egui::RichText::new("Remote Access (Tailscale · 100% Free)").size(13.0).strong().color(FG_PRIMARY));
+                                ui.label(egui::RichText::new("Permanent encrypted access over 5G / external Wi-Fi using Tailscale").size(11.5).color(FG_MUTED));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let tone = if !remote_url.is_empty() { 1 } else if tunnel_running { 2 } else { 0 };
-                                badge(ui, &tunnel_status, tone);
+                                badge(ui, if ts_ok { "Online (Tailscale)" } else { "Not Detected" }, if ts_ok { 1 } else { 0 });
                             });
                         });
                         ui.add_space(8.0);
-                        if !tunnel_running {
-                            if primary_button(ui, "Enable Remote Access").clicked() {
-                                self.state.tunnel.start(self.state.port);
+                        ui.horizontal(|ui| {
+                            if secondary_button(ui, if self.show_tailscale_guide { "Hide Tailscale Guide" } else { "Tailscale Setup Guide" }).clicked() {
+                                self.show_tailscale_guide = !self.show_tailscale_guide;
                             }
-                        } else if secondary_button(ui, "Stop Tunnel").clicked() {
-                            self.state.tunnel.stop();
+                            if secondary_button(ui, "Download PC App").clicked() {
+                                let _ = std::process::Command::new("cmd").args(["/C", "start", "https://tailscale.com/download/windows"]).spawn();
+                            }
+                            if secondary_button(ui, "Android App").clicked() {
+                                let _ = std::process::Command::new("cmd").args(["/C", "start", "https://play.google.com/store/apps/details?id=com.tailscale.ipn"]).spawn();
+                            }
+                        });
+                        if self.show_tailscale_guide {
+                            ui.add_space(8.0);
+                            egui::Frame::none()
+                                .fill(BG_MUTED)
+                                .stroke(egui::Stroke::new(1.0_f32, BORDER_ZINC))
+                                .rounding(egui::Rounding::same(8.0))
+                                .inner_margin(egui::Margin::same(10.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(egui::RichText::new("How to Set Up Tailscale (100% Free, No Domain Needed)").size(12.0).strong().color(FG_PRIMARY));
+                                    ui.add_space(4.0);
+                                    ui.label(egui::RichText::new("1. Install Tailscale on this Windows PC (click 'Download PC App' above).").size(11.0).color(FG_MUTED));
+                                    ui.label(egui::RichText::new("2. Install Tailscale on your Android phone (click 'Android App' above).").size(11.0).color(FG_MUTED));
+                                    ui.label(egui::RichText::new("3. IMPORTANT: Sign into BOTH PC and phone using the EXACT SAME account (e.g. the same Google account).").size(11.0).strong().color(FG_PRIMARY));
+                                    ui.label(egui::RichText::new("4. Turn Tailscale ON on both devices — Antigravity Sync auto-detects your 100.x.y.z IP and embeds it in the QR code.").size(11.0).color(FG_MUTED));
+                                    ui.label(egui::RichText::new("5. Scan the QR code once from Settings -> Remote PC. It saves BOTH LAN (home Wi-Fi, Tailscale OFF) and Tailscale (5G, Tailscale ON) and auto-switches!").size(11.0).color(FG_MUTED));
+                                    ui.add_space(4.0);
+                                    ui.label(egui::RichText::new("IMPORTANT (Mobile Internet Fix): In the Tailscale Android app -> tap top-right Settings/Account icon -> turn 'Use Tailscale DNS' OFF (or else internet may not work on mobile), and set Android Settings -> Network & internet -> Private DNS to Automatic or Off.").size(11.0).strong().color(AMBER_WARN));
+                                    ui.add_space(4.0);
+                                    if secondary_button(ui, "Open Tailscale Admin Console").clicked() {
+                                        let _ = std::process::Command::new("cmd").args(["/C", "start", "https://login.tailscale.com/admin/machines"]).spawn();
+                                    }
+                                });
+                        }
+                    });
+                    ui.add_space(10.0);
+
+                    // Temporary Remote Access (Cloudflare Quick Tunnel) Card
+                    card_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let text_w = (ui.available_width() - 60.0).max(200.0);
+                        ui.horizontal(|ui| {
+                            ui.allocate_ui_with_layout(egui::vec2(text_w, 0.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                                ui.set_max_width(text_w);
+                                ui.label(egui::RichText::new("Temporary Remote Access (Cloudflare Quick Tunnel)").size(13.0).strong().color(FG_PRIMARY));
+                                ui.label(egui::RichText::new("Zero-account instant trycloudflare.com link for quick sessions").size(11.5).color(FG_MUTED));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let mut on = tunnel_running;
+                                if animated_switch(ui, "cf_quick_tunnel", &mut on) {
+                                    if on {
+                                        self.state.tunnel.start(self.state.port);
+                                    } else {
+                                        self.state.tunnel.stop();
+                                    }
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let lvl = if !tunnel_url.is_empty() { 1 } else if tunnel_running { 2 } else { 0 };
+                            badge(ui, &tunnel_status, lvl);
+                        });
+                        ui.add_space(6.0);
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(
+                                "Warning: This link is temporary. The URL will change and pairing must be done again if Antigravity Sync closes and reopens or if your PC/laptop restarts."
+                            )
+                            .size(11.0)
+                            .color(AMBER_WARN),
+                        ).wrap());
+                        if !tunnel_url.is_empty() {
+                            ui.add_space(4.0);
+                            ui.add(egui::Label::new(egui::RichText::new(format!("Active URL: {}", tunnel_url)).size(11.0).color(FG_MUTED)).wrap());
                         }
                     });
                     ui.add_space(10.0);
@@ -594,7 +688,20 @@ impl eframe::App for CompanionApp {
                     // Live IDE Hubs Card
                     card_frame().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(egui::RichText::new("Live IDE Hubs").size(13.0).strong().color(FG_PRIMARY));
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Live IDE Hubs").size(13.0).strong().color(FG_PRIMARY));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if secondary_button(ui, "Refresh").clicked() {
+                                    let snap = self.rt_handle.block_on(list_all_sessions(&self.state.http_client, &self.state.antigravity_dir));
+                                    self.cached_hubs = snap.hubs.clone();
+                                    let state_clone = self.state.clone();
+                                    self.rt_handle.spawn(async move {
+                                        let mut w = state_clone.snapshot.write().await;
+                                        *w = snap;
+                                    });
+                                }
+                            });
+                        });
                         ui.add_space(4.0);
                         if self.cached_hubs.is_empty() {
                             ui.label(egui::RichText::new("No active Antigravity or IDE windows detected yet.").size(12.0).color(FG_MUTED));
@@ -602,7 +709,7 @@ impl eframe::App for CompanionApp {
                             for h in &self.cached_hubs {
                                 egui::Frame::none()
                                     .fill(BG_MUTED)
-                                    .stroke(egui::Stroke::new(1.0, BORDER_ZINC))
+                                    .stroke(egui::Stroke::new(1.0_f32, BORDER_ZINC))
                                     .rounding(egui::Rounding::same(8.0))
                                     .inner_margin(egui::Margin::symmetric(10.0, 8.0))
                                     .show(ui, |ui| {
@@ -648,6 +755,128 @@ impl eframe::App for CompanionApp {
                     });
                     ui.add_space(10.0);
 
+                    // Paired Devices Card
+                    let paired_list: Vec<(String, String, String)> = self.state.pairing.lock().map(|p| {
+                        p.state.devices.values().map(|d| (d.device_id.clone(), d.device_name.clone(), d.paired_at.clone())).collect()
+                    }).unwrap_or_default();
+                    card_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new(format!("Paired Devices ({})", paired_list.len())).size(13.0).strong().color(FG_PRIMARY));
+                        ui.add_space(4.0);
+                        if paired_list.is_empty() {
+                            ui.label(egui::RichText::new("No phones paired yet.").size(11.5).color(FG_MUTED));
+                        } else {
+                            for (did, dname, dat) in paired_list {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(egui::RichText::new(&dname).size(12.0).strong().color(FG_PRIMARY));
+                                        ui.label(egui::RichText::new(format!("Paired {}", dat)).size(10.5).color(FG_MUTED));
+                                    });
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if secondary_button(ui, "Revoke").clicked() {
+                                            if let Ok(mut p) = self.state.pairing.lock() {
+                                                p.revoke_device(&did);
+                                            }
+                                        }
+                                    });
+                                });
+                                ui.add_space(3.0);
+                            }
+                        }
+                    });
+                    ui.add_space(10.0);
+
+                    // About & Updates Card
+                    card_frame().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let (upd_msg, upd_url) = self.update_info.lock().map(|g| g.clone()).unwrap_or_default();
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new(format!("About Antigravity Sync v{}", env!("CARGO_PKG_VERSION"))).size(13.0).strong().color(FG_PRIMARY));
+                                ui.label(egui::RichText::new("shuaib-07/antigravity-sync · Built on salmanbappi/antigravity-android (Apache 2.0)").size(11.0).color(FG_MUTED));
+                                ui.label(egui::RichText::new(&upd_msg).size(11.0).color(FG_MUTED));
+                            });
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if secondary_button(ui, "Check Updates").clicked() {
+                                let info_arc = self.update_info.clone();
+                                let client = self.state.http_client.clone();
+                                if let Ok(mut g) = info_arc.lock() {
+                                    *g = ("Checking GitHub Releases...".to_string(), None);
+                                }
+                                self.rt_handle.spawn(async move {
+                                    let res = client
+                                        .get("https://api.github.com/repos/shuaib-07/antigravity-sync/releases/latest")
+                                        .header("User-Agent", "AntigravitySync-Desktop")
+                                        .send()
+                                        .await;
+                                    let next = match res {
+                                        Ok(resp) if resp.status().is_success() => {
+                                            if let Ok(json) = resp.json::<serde_json::Value>().await {
+                                                let tag = json.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                                let msi = json.get("assets").and_then(|v| v.as_array()).and_then(|arr| {
+                                                    arr.iter().find_map(|a| {
+                                                        let name = a.get("name")?.as_str()?;
+                                                        if name.to_lowercase().ends_with(".msi") {
+                                                            a.get("browser_download_url")?.as_str().map(|s| s.to_string())
+                                                        } else {
+                                                            None
+                                                        }
+                                                    })
+                                                });
+                                                if tag.is_empty() {
+                                                    ("No releases published on GitHub yet.".to_string(), None)
+                                                } else {
+                                                    (format!("Latest release: {}", tag), msi)
+                                                }
+                                            } else {
+                                                ("Failed to parse release info.".to_string(), None)
+                                            }
+                                        }
+                                        Ok(resp) => (format!("GitHub HTTP {}", resp.status().as_u16()), None),
+                                        Err(e) => (format!("Update check failed: {}", e), None),
+                                    };
+                                    if let Ok(mut g) = info_arc.lock() {
+                                        *g = next;
+                                    }
+                                });
+                            }
+                            if let Some(dl_url) = upd_url {
+                                if primary_button(ui, "Install Update").clicked() {
+                                    let info_arc = self.update_info.clone();
+                                    let client = self.state.http_client.clone();
+                                    if let Ok(mut g) = info_arc.lock() {
+                                        *g = ("Downloading MSI installer...".to_string(), None);
+                                    }
+                                    self.rt_handle.spawn(async move {
+                                        if let Ok(resp) = client.get(&dl_url).header("User-Agent", "AntigravitySync-Desktop").send().await {
+                                            if let Ok(bytes) = resp.bytes().await {
+                                                let out = std::env::temp_dir().join("AntigravitySync-Update.msi");
+                                                if std::fs::write(&out, &bytes).is_ok() {
+                                                    let _ = std::process::Command::new("msiexec").arg("/i").arg(&out).spawn();
+                                                    if let Ok(mut g) = info_arc.lock() {
+                                                        *g = ("Installer launched.".to_string(), None);
+                                                    }
+                                                    return;
+                                                }
+                                            }
+                                        }
+                                        if let Ok(mut g) = info_arc.lock() {
+                                            *g = ("Failed to download MSI update.".to_string(), None);
+                                        }
+                                    });
+                                }
+                            }
+                            if secondary_button(ui, "GitHub").clicked() {
+                                let _ = std::process::Command::new("cmd")
+                                    .args(["/C", "start", "https://github.com/shuaib-07/antigravity-sync"])
+                                    .spawn();
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+
                     // Footer
                     ui.horizontal(|ui| {
                         if secondary_button(ui, "Setup Wizard").clicked() {
@@ -656,7 +885,6 @@ impl eframe::App for CompanionApp {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if secondary_button(ui, "Quit").clicked() {
-                                self.state.tunnel.stop();
                                 std::process::exit(0);
                             }
                         });

@@ -154,8 +154,9 @@
   }
 
   function openRemoteHubFrame(host, hubPort) {
-    if (!host || !host.baseUrl || !host.token) return;
-    var base = String(host.baseUrl).replace(/\/$/, '');
+    var effectiveBase = (host && (host.activeUrl || host.baseUrl || host.remoteUrl)) || '';
+    if (!host || !effectiveBase || !host.token) return;
+    var base = String(effectiveBase).replace(/\/$/, '');
     var portSeg = (hubPort !== undefined && hubPort !== null && hubPort !== '') ? ('/' + hubPort) : '';
     var url = base + '/ls-proxy' + portSeg + '/t/' + encodeURIComponent(host.token) + '/?hostTheme=' + currentTheme();
     state.activeFrameUrl = url;
@@ -339,43 +340,31 @@
 
   function pairWithBestUrl(lanUrl, remoteUrl, code, statusCb) {
     var b = bridge();
-    if (!b || typeof b.pairRemoteHost !== 'function') {
+    if (!b || (typeof b.pairRemoteHostWithFallback !== 'function' && typeof b.pairRemoteHost !== 'function')) {
       if (statusCb) statusCb('Sync bridge unavailable.');
       return;
     }
-    function doPair(targetUrl) {
-      if (!targetUrl) {
-        if (statusCb) statusCb('Enter a LAN or Remote URL.');
-        return;
-      }
-      if (targetUrl.indexOf('0.0.0.0') >= 0) {
-        if (statusCb) statusCb('Use PC LAN IP or Remote URL.');
-        return;
-      }
-      var res = JSON.parse(b.pairRemoteHost(token(), targetUrl, code));
-      if (statusCb) statusCb(res.ok ? ('Paired with ' + res.hostname) : ('Error: ' + (res.error || 'Failed')));
-      if (res.ok) {
-        state.activeFrameUrl = '';
-        state.lastSidebarKey = '';
-        refresh();
-        window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
-      }
+    var lan = String(lanUrl || '').trim();
+    var rem = String(remoteUrl || '').trim();
+    if (!lan && !rem) {
+      if (statusCb) statusCb('Enter a LAN or Remote URL.');
+      return;
     }
-    if (lanUrl && remoteUrl && lanUrl !== remoteUrl) {
-      if (statusCb) statusCb('Checking LAN / Remote...');
-      var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 1200) : null;
-      fetch(lanUrl.replace(/\/$/, '') + '/health', ctrl ? { signal: ctrl.signal } : {})
-        .then(function (r) {
-          if (timer) clearTimeout(timer);
-          doPair(r.ok ? lanUrl : remoteUrl);
-        })
-        .catch(function () {
-          if (timer) clearTimeout(timer);
-          doPair(remoteUrl);
-        });
-    } else {
-      doPair(lanUrl || remoteUrl);
+    if (lan.indexOf('0.0.0.0') >= 0 || rem.indexOf('0.0.0.0') >= 0) {
+      if (statusCb) statusCb('Use PC LAN IP or Remote URL.');
+      return;
+    }
+    if (statusCb) statusCb('Pairing...');
+    var rawRes = typeof b.pairRemoteHostWithFallback === 'function'
+      ? b.pairRemoteHostWithFallback(token(), lan, rem, code)
+      : b.pairRemoteHost(token(), rem || lan, code);
+    var res = JSON.parse(rawRes);
+    if (statusCb) statusCb(res.ok ? ('Paired with ' + res.hostname) : ('Error: ' + (res.error || 'Failed')));
+    if (res.ok) {
+      state.activeFrameUrl = '';
+      state.lastSidebarKey = '';
+      refresh();
+      window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
     }
   }
 
@@ -441,35 +430,82 @@
       E.createElement('path', { d: 'M12 21v-1' })
     );
 
-    var connChildren = [
-      E.createElement('div', { key: 'method', className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
-        E.createElement('div', { className: 'min-w-0' },
-          E.createElement('div', { className: 'text-sm font-medium text-foreground' }, 'Method'),
-          E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'Direct URL/QR or Google Relay')
-        ),
-        E.createElement('div', { className: 'flex items-center gap-1.5 shrink-0' },
-          E.createElement(BI, {
-            variant: mode === 'pair' ? 'primary' : 'secondary',
-            size: 'sm',
-            className: 'whitespace-nowrap',
-            onClick: function () { setMode('pair'); }
-          }, 'Pair PC'),
-          E.createElement(BI, {
-            variant: mode === 'relay' ? 'primary' : 'secondary',
-            size: 'sm',
-            className: 'whitespace-nowrap',
-            onClick: function () { setMode('relay'); }
-          }, 'Google Relay')
-        )
-      )
-    ];
+    var subViewState = React.useState('main'); // 'main' | 'guide_tailscale'
+    var subView = subViewState[0], setSubView = subViewState[1];
 
-    if (mode === 'pair') {
-      connChildren.push(E.createElement('div', { key: 'pair-form', className: 'px-3 pb-3 flex flex-col gap-2' },
+    if (subView === 'guide_tailscale') {
+      return E.createElement(LU, {
+        title: 'Tailscale Setup Guide',
+        description: '100% Free permanent remote access over 5G and external Wi-Fi.'
+      },
+        E.createElement('div', { className: 'mb-2' },
+          E.createElement(BI, {
+            variant: 'secondary',
+            size: 'sm',
+            onClick: function () { setSubView('main'); }
+          }, '← Back to Remote PC')
+        ),
+        E.createElement(PU, { title: 'Why Tailscale?' },
+          E.createElement(NU, null,
+            E.createElement(OU, {
+              label: '100% Free Personal Plan ($0/month)',
+              description: 'No domain, no credit card, and no cloud relay server to host. Your PC gets a permanent 100.x.y.z IP that works anywhere.'
+            })
+          )
+        ),
+        E.createElement(PU, { title: 'Step-by-Step Setup' },
+          E.createElement(NU, null,
+            E.createElement(OU, { label: '1. Install Tailscale on your PC', description: 'Download and install Tailscale for Windows from the link below.' }),
+            E.createElement(OU, { label: '2. Install Tailscale on Android', description: 'Install the official Tailscale app from Google Play on this phone.' }),
+            E.createElement(OU, { label: '3. Sign In with the EXACT SAME Account', description: 'IMPORTANT: You must log into BOTH your PC and your phone using the exact same account (e.g. the same Google account) so they join the same private network.' }),
+            E.createElement(OU, { label: '4. Turn Tailscale ON on Both Devices', description: 'Toggle Tailscale active on your PC and phone. Antigravity Sync on your PC will automatically detect your 100.x.y.z IP and include it in the QR code.' }),
+            E.createElement(OU, { label: '5. Pair Once & Auto-Switch Anywhere', description: 'Scan the QR code once — it saves BOTH your LAN URL (for home Wi-Fi with Tailscale OFF) and Tailscale URL (for 5G/external Wi-Fi with Tailscale ON) and switches automatically.' })
+          )
+        ),
+        E.createElement(PU, { title: 'IMPORTANT: Prevent Mobile Internet Drops' },
+          E.createElement(NU, null,
+            E.createElement('div', { className: 'px-3 py-2.5 flex flex-col gap-1.5' },
+              E.createElement('div', { className: 'text-sm font-semibold text-amber-400' }, 'Important DNS Settings on Android'),
+              E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '1. In the Tailscale Android app -> tap the top-right Settings/Account icon -> turn "Use Tailscale DNS" OFF — OR ELSE THE INTERNET MIGHT NOT WORK IN MOBILE.'),
+              E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '2. Android Settings -> Network & internet -> Private DNS -> set to "Automatic" or "Off".')
+            )
+          )
+        ),
+        E.createElement(PU, { title: 'Links' },
+          E.createElement(NU, null,
+            E.createElement('div', { className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
+              E.createElement('div', { className: 'min-w-0 flex-1' },
+                E.createElement('div', { className: 'text-sm font-medium text-foreground' }, 'Tailscale for Windows (PC)'),
+                E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'tailscale.com/download/windows')
+              ),
+              E.createElement(BI, { variant: 'secondary', size: 'sm', onClick: function () { window.open('https://tailscale.com/download/windows', '_blank'); } }, 'Open')
+            ),
+            E.createElement('div', { className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
+              E.createElement('div', { className: 'min-w-0 flex-1' },
+                E.createElement('div', { className: 'text-sm font-medium text-foreground' }, 'Tailscale for Android (Play Store)'),
+                E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'play.google.com/store/apps/details?id=com.tailscale.ipn')
+              ),
+              E.createElement(BI, { variant: 'secondary', size: 'sm', onClick: function () { window.open('https://play.google.com/store/apps/details?id=com.tailscale.ipn', '_blank'); } }, 'Open')
+            ),
+            E.createElement('div', { className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
+              E.createElement('div', { className: 'min-w-0 flex-1' },
+                E.createElement('div', { className: 'text-sm font-medium text-foreground' }, 'Tailscale Admin Console'),
+                E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'login.tailscale.com/admin/machines')
+              ),
+              E.createElement(BI, { variant: 'secondary', size: 'sm', onClick: function () { window.open('https://login.tailscale.com/admin/machines', '_blank'); } }, 'Open')
+            )
+          )
+        )
+      );
+    }
+
+    var connChildren = [
+      E.createElement('div', { key: 'pair-form', className: 'p-3 flex flex-col gap-2' },
+        E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'Connect via Local LAN IP (same Wi-Fi), Tailscale IP (permanent, 100% free), or a Temporary Cloudflare Quick Tunnel (trycloudflare.com).'),
         E.createElement('input', {
           className: inputCls,
           type: 'url',
-          placeholder: 'LAN or Remote URL (http://192.168.x.x:47820 or https://...)',
+          placeholder: 'LAN, Tailscale, or trycloudflare.com URL',
           value: urlVal,
           onChange: function (e) { setUrlVal(e.target.value); }
         }),
@@ -517,49 +553,21 @@
             }
           }, 'Pair')
         ),
-        statusText ? E.createElement('div', { className: 'text-xs text-muted-foreground' }, statusText) : null
-      ));
-    } else {
-      connChildren.push(E.createElement('div', { key: 'relay-form', className: 'px-3 pb-3 flex flex-col gap-2' },
-        E.createElement('input', {
-          className: inputCls,
-          type: 'url',
-          placeholder: 'Relay URL (e.g. https://relay.example.com)',
-          value: rurlVal,
-          onChange: function (e) { setRurlVal(e.target.value); }
-        }),
-        E.createElement('input', {
-          className: inputCls,
-          type: 'password',
-          placeholder: 'Google ID Token',
-          value: rtokVal,
-          onChange: function (e) { setRtokVal(e.target.value); }
-        }),
-        E.createElement('div', { className: 'flex justify-end' },
-          E.createElement(BI, {
-            variant: 'primary',
-            size: 'sm',
-            onClick: function () {
-              var b = bridge();
-              if (!b || typeof b.discoverRemoteHosts !== 'function') {
-                setStatusText('Relay discovery unavailable.');
-                return;
-              }
-              var res = JSON.parse(b.discoverRemoteHosts(token(), rurlVal.trim(), rtokVal.trim()));
-              setStatusText(res.ok ? ('Discovered ' + (res.count || 0) + ' PC(s)') : ('Error: ' + (res.error || 'Failed')));
-              if (res.ok) window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
-            }
-          }, 'Discover PCs')
-        ),
-        statusText ? E.createElement('div', { className: 'text-xs text-muted-foreground' }, statusText) : null
-      ));
-    }
+        statusText ? E.createElement('div', { className: 'text-xs text-muted-foreground' }, statusText) : null,
+        E.createElement('div', { className: 'text-xs text-amber-400/90 mt-1' }, 'Note on Temporary Quick Tunnel: trycloudflare.com links are temporary — the link changes and you must pair again if Antigravity Sync closes/reopens or your PC/laptop restarts. Use Tailscale below for a permanent link.')
+      )
+    ];
 
     var hostRows = hosts.length === 0
-      ? [E.createElement(OU, { key: 'empty', label: 'No PCs paired yet', description: 'Use Pair PC or Scan QR above to connect a desktop.' })]
+      ? [E.createElement(OU, { key: 'empty', label: 'No PCs paired yet', description: 'Use Scan QR or enter your LAN / Tailscale / Quick Tunnel URL above.' })]
       : hosts.map(function (h) {
-          var isRemote = String(h.baseUrl || '').indexOf('https://') === 0;
-          var modeLabel = h.connected ? (h.viaRelay ? 'Online · Relay' : (isRemote ? 'Online · Remote' : 'Online · LAN')) : 'Offline';
+          var u = String(h.activeUrl || h.baseUrl || h.remoteUrl || '');
+          var isTailscale = u.indexOf('http://100.') === 0;
+          var isQuickTunnel = u.indexOf('.trycloudflare.com') !== -1;
+          var hasDual = !!(h.baseUrl && h.remoteUrl && h.baseUrl !== h.remoteUrl);
+          var modeLabel = h.connected
+            ? (isTailscale ? 'Online · Tailscale' : (isQuickTunnel ? 'Online · Temporary Tunnel (re-pair after PC restart)' : 'Online · LAN')) + (hasDual ? ' (Auto LAN/Tailscale)' : '')
+            : 'Offline';
           return E.createElement('div', { key: h.hostId, className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
             E.createElement('div', { className: 'min-w-0 flex-1' },
               E.createElement('div', { className: 'text-sm font-medium text-foreground truncate' }, h.hostname),
@@ -583,10 +591,21 @@
 
     return E.createElement(LU, {
       title: 'Remote PC',
-      description: 'Connect your phone to Antigravity on your PC over Wi-Fi or Remote Tunnel.'
+      description: 'Connect your phone to Antigravity on your PC over Local LAN Wi-Fi, Tailscale (permanent), or Temporary Quick Tunnel.'
     },
       E.createElement(PU, { title: 'Connection' }, E.createElement(NU, null, connChildren)),
-      E.createElement(PU, { title: 'Paired PCs', count: hosts.length }, E.createElement(NU, null, hostRows))
+      E.createElement(PU, { title: 'Paired PCs', count: hosts.length }, E.createElement(NU, null, hostRows)),
+      E.createElement(PU, { title: 'Permanent Remote Access (100% Free)' },
+        E.createElement(NU, null,
+          E.createElement('div', { className: 'flex items-center justify-between gap-2 px-3 py-2.5' },
+            E.createElement('div', { className: 'min-w-0 flex-1' },
+              E.createElement('div', { className: 'text-sm font-medium text-foreground' }, 'Tailscale Setup Guide'),
+              E.createElement('div', { className: 'text-xs text-muted-foreground' }, 'Free permanent remote access over 5G/Wi-Fi using the same account on PC & phone')
+            ),
+            E.createElement(BI, { variant: 'secondary', size: 'sm', onClick: function () { setSubView('guide_tailscale'); } }, 'Guide')
+          )
+        )
+      )
     );
   }
 

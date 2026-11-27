@@ -46,6 +46,7 @@ public final class RemoteSyncClient {
     private volatile Socket activeSocket;
     private volatile OutputStream activeOut;
     private volatile boolean viaRelay;
+    private volatile String activeBaseUrl = "";
     private Thread workerThread;
     private final Map<String, CountDownLatch> pendingRpcLatches = new ConcurrentHashMap<>();
     private final Map<String, JSONObject> pendingRpcResults = new ConcurrentHashMap<>();
@@ -61,6 +62,10 @@ public final class RemoteSyncClient {
 
     public boolean isViaRelay() {
         return viaRelay;
+    }
+
+    public String getActiveBaseUrl() {
+        return activeBaseUrl;
     }
 
     public void start() {
@@ -114,17 +119,30 @@ public final class RemoteSyncClient {
         while (running.get()) {
             try {
                 boolean connected = false;
+                String wsPath = "/ws?token=" + URLEncoder.encode(host.token, "UTF-8");
                 if (!host.baseUrl.isEmpty() && !host.token.isEmpty()) {
                     try {
                         viaRelay = false;
-                        connectAndRead(host.baseUrl, "/ws?token=" + URLEncoder.encode(host.token, "UTF-8"), 2500);
+                        activeBaseUrl = host.baseUrl;
+                        connectAndRead(host.baseUrl, wsPath, 1800);
                         connected = true;
                     } catch (Exception lanErr) {
                         Log.d(TAG, "LAN connect failed for " + host.hostname + ": " + lanErr.getMessage());
                     }
                 }
+                if (!connected && !host.remoteUrl.isEmpty() && !host.remoteUrl.equals(host.baseUrl) && !host.token.isEmpty() && running.get()) {
+                    try {
+                        viaRelay = false;
+                        activeBaseUrl = host.remoteUrl;
+                        connectAndRead(host.remoteUrl, wsPath, 3000);
+                        connected = true;
+                    } catch (Exception remoteErr) {
+                        Log.d(TAG, "Remote connect failed for " + host.hostname + ": " + remoteErr.getMessage());
+                    }
+                }
                 if (!connected && !host.relayUrl.isEmpty() && !host.relayToken.isEmpty() && running.get()) {
                     viaRelay = true;
+                    activeBaseUrl = "";
                     connectAndRead(host.relayUrl, "/ws/relay?token=" + URLEncoder.encode(host.relayToken, "UTF-8"), 5000);
                 }
                 backoffMs = 1500;

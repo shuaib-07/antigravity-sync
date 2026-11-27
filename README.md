@@ -1,22 +1,25 @@
 <div align="center">
 
-  <img src="docs/assets/logo.png" alt="Antigravity" width="88" height="88" style="border-radius: 20px;" />
+  <img src="docs/assets/logo.png" alt="Antigravity Sync" width="88" height="88" style="border-radius: 20px;" />
 
-  # Antigravity for Android
+  # Antigravity Sync
 
-**Autonomous AI development environment running natively on Android & ARM64.**
+**Autonomous AI development on Android & ARM64 + Native Rust Desktop Companion for live cross-device IDE sync.**
 
-  [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://android.com)
-  [![Arch](https://img.shields.io/badge/ARM64-v8.0--A%2B-blue?style=flat-square)](https://arm.com)
-  [![Release](https://img.shields.io/badge/Version-2.34.15-blueviolet?style=flat-square)](https://github.com/salmanbappi/antigravity-android/releases)
-  [![License](https://img.shields.io/badge/License-Apache_2.0-orange?style=flat-square)](LICENSE)
+  [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://android.com)
+  [![ARM64](https://img.shields.io/badge/ARM64-v8.0--A%2B-1A73E8?style=for-the-badge&logo=arm&logoColor=white)](https://arm.com)
+  [![Rust Companion](https://img.shields.io/badge/Rust-Desktop_Sync-000000?style=for-the-badge&logo=rust&logoColor=white)](companion-rs/)
+  [![Version](https://img.shields.io/badge/Version-2.34.15-6750A4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/shuaib-07/antigravity-sync/releases)
+  [![License](https://img.shields.io/badge/License-Apache_2.0-E65100?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
+
+  <sub>Styled with [m3-Markdown-Badges](https://ziadoua.github.io/m3-Markdown-Badges/) · Built on [salmanbappi/antigravity-android](https://github.com/salmanbappi/antigravity-android)</sub>
 
   <br/>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero_dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero_light.png">
-    <img alt="Antigravity Interface" src="docs/assets/hero_dark.png" width="100%" style="border-radius: 12px; border: 1px solid rgba(128,128,128,0.2);" />
+    <img alt="Antigravity Sync Interface" src="docs/assets/hero_dark.png" width="100%" style="border-radius: 12px; border: 1px solid rgba(128,128,128,0.2);" />
   </picture>
 
 </div>
@@ -25,9 +28,26 @@
 
 ### Overview
 
-**Antigravity for Android** brings autonomous agentic coding directly to mobile hardware.
+**Antigravity Sync** pairs a lightweight **Rust (`egui`) Desktop Companion** (`antigravity-sync.exe`) with **Antigravity for Android** so you can control live desktop IDE sessions (`Antigravity`, `Antigravity IDE`, `VS Code`, and `Android Studio ACP`) directly from your phone — over **Local LAN Wi-Fi**, **Tailscale (100% Free, Permanent)**, or an optional **Temporary Cloudflare Quick Tunnel** — alongside full autonomous agentic coding directly on mobile hardware.
 
-No PRoot, chroot, or virtualization overhead. Antigravity runs **bare-metal inside native Android userspace (Bionic)**, unleashing the full read/write speed of UFS storage and physical CPU cores. Driven by Gemini models, the agent inspects repositories, authors code across multiple files, compiles binaries, and runs tests completely on-device.
+No PRoot, chroot, or virtualization overhead. On-device sessions run bare-metal inside native Android userspace (Bionic), unleashing the full read/write speed of UFS storage and physical CPU cores. Driven by Gemini models, the agent inspects repositories, authors code across multiple files, compiles binaries, and runs tests completely on-device.
+
+---
+
+### Key Features
+
+* **Remote PC Sync (LAN + Tailscale + Temporary Quick Tunnel):**
+  * **Dual LAN + Tailscale Auto-Switching:** Scan the QR code once to save **both** your PC's Local LAN URL and Tailscale `100.x.y.z` URL — automatically using LAN on home Wi-Fi (Tailscale OFF) and Tailscale over 5G/external Wi-Fi (Tailscale ON) with no re-pairing needed.
+  * **Native Rust (`egui`) Desktop Companion:** Instant startup, low RAM footprint, system tray minimize/restore, paired device deduplication/revoke, live **Android Studio (ACP Plugin)** mirror, and WiX MSI installer (`AntigravitySync-Setup.msi`).
+  * **Step-by-Step Tailscale Setup Guide & Mobile DNS Tip:** Built into both Desktop & Mobile (`Settings -> Remote PC`), including the important Android setting to turn **Use Tailscale DNS** OFF (and **Private DNS** to Automatic/Off) so mobile internet never drops.
+  * **Optional Temporary Cloudflare Quick Tunnel:** Zero-account instant `trycloudflare.com` link for quick sessions (with clear notice that the URL changes and requires re-pairing after app close or PC restart).
+* **Autonomous Agent:** Plans tasks, edits code across project trees, executes shell tools, and fixes build errors.
+* **Elevated Control (Root & Shizuku):** Optional native `uid=0` support (`agy-root`, `su`, `sudo`, `agy-sys`) for KernelSU/bakaSU/Magisk/APatch with Doze/OOM anti-kill resilience, alongside non-root Shizuku (`uid=2000`) via `rish`.
+* **Chat Image Paste & Background Alerts:** Paste screenshots directly from Android clipboard or keyboard (`commitContent`), plus clickable background agent completion notifications (for both Local and Remote PC sessions).
+* **Native In-App GitHub Updater & About Page:** Check GitHub Releases (`shuaib-07/antigravity-sync`), view **What's New** modal release notes, and download & install APK/MSI updates directly inside the app (`Settings -> About` on Android, **About & Updates** card on Desktop).
+* **Built-in `pkg` Manager:** Fast package manager installing development runtimes (`git`, `python`, `node`, `clang`) from Termux repos.
+* **Adaptive Viewports:** Seamless touch-first mobile UI with optional desktop layout and side-by-side packaging (`com.agy.sync` alongside `com.agy`).
+* **In-Place Upgrades:** Consistent keystore guarantees updating APKs without losing sessions or workspace data, paired with `agy-upgrade` CLI backup/restore.
 
 ---
 
@@ -47,81 +67,34 @@ No PRoot, chroot, or virtualization overhead. Antigravity runs **bare-metal insi
 
 ---
 
-### Highlights in v2.4
+### Tech Stack
 
-* **Modular Core:** Clean separation into 6 standalone subsystems (`modules/*`) with independent test suites.
-* **Native Splash:** Canvas-based dot animation saving ~40 MB RAM with instant startup.
-* **Desktop Mode:** Instant toggle in Appearance settings for tablets, external keyboards, and Samsung DeX.
-* **Universal ARMv8.0-A Support:** Built-in transparent atomic & SIMD emulation (`liblse_compat.so`) for older CPUs.
-* **Background Micro-Daemon:** Ultra-lightweight `agy-daemon` (<10 MB RAM) with cron scheduler, file watcher, and AI task queue.
-
----
-
-### Key Features
-
-* **Autonomous Agent:** Plans tasks, edits code across project trees, executes shell tools, and fixes build errors.
-* **Elevated Control (Root & Shizuku):** Optional native `uid=0` support (`agy-root`, `su`, `sudo`, `agy-sys`) for KernelSU/bakaSU/Magisk/APatch with Doze/OOM anti-kill resilience, alongside non-root Shizuku (`uid=2000`) via `rish`.
-* **Chat Image Paste & Background Alerts:** Paste screenshots directly from Android clipboard or keyboard (`commitContent`), plus clickable background agent completion notifications.
-* **Passive Update Checker:** Lightweight background GitHub Release checks (throttled to once every 24h) after UI launch.
-* **Built-in `pkg` Manager:** Fast package manager installing development runtimes (`git`, `python`, `node`, `clang`) from Termux repos.
-* **Adaptive Viewports:** Seamless touch-first mobile UI with optional desktop layout.
-* **In-Place Upgrades:** Consistent keystore guarantees updating APKs without losing sessions or workspace data, paired with `agy-upgrade` CLI backup/restore.
+[![Android](https://img.shields.io/badge/Java-Android_SDK-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](app/)
+[![Rust](https://img.shields.io/badge/Rust-egui_&_Axum-DEA584?style=for-the-badge&logo=rust&logoColor=black)](companion-rs/)
+[![Tailscale](https://img.shields.io/badge/Tailscale-Remote_Access-242424?style=for-the-badge&logo=tailscale&logoColor=white)](https://tailscale.com)
+[![WiX](https://img.shields.io/badge/Windows-WiX_MSI-0078D4?style=for-the-badge&logo=windows&logoColor=white)](companion-rs/wix/main.wxs)
 
 ---
 
-### Quick Start
+### Building from Source
 
-1. **Download APK** from [Releases](https://github.com/salmanbappi/antigravity-android/releases):
-   * `antigravity.apk` — standard release (original Google account checks).
-   * `antigravity-region-bypass.apk` — release with account eligibility check bypass.
-2. **Grant Storage Permission** (`All Files Access`). *(Optional: enable Shizuku for ADB access)*.
-3. **Install Runtimes** via terminal or agent:
-   ```bash
-   pkg update && pkg install git python nodejs
-   ```
-
----
-
-### Building & Testing
-
+#### Android APK (`com.agy.sync`)
 ```bash
-# Build standard release APK (dist/antigravity.apk):
-bash build.sh
+bash modules/builder/build_apk.sh
+# Output: dist/antigravity.apk
+```
 
-# Build release APK with region bypass (dist/antigravity-region-bypass.apk):
-bash build.sh --region-bypass
-
-# Run all test suites:
-bash test_all_modules.sh
+#### Windows Desktop Companion & MSI (`AntigravitySync-Setup.msi`)
+```powershell
+cd companion-rs
+cargo test
+cargo build --release
+wix build wix\main.wxs -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -o ..\dist\AntigravitySync-Setup.msi
 ```
 
 ---
 
-### Repository Structure
+### Credits & License
 
-```text
-antigravity/
-├── config/             # App constants, environment paths, and AI rules
-├── modules/            # Decoupled core modules (v2.4+)
-│   ├── core/           # Binary unpacking, glibc loader, shims, SHA-256 manifest
-│   ├── patches/        # Binary patch engine (syscall emulation, resolv, SIGILL)
-│   ├── io/             # High-performance I/O Bus: event broker, FIFO pipes, sockets
-│   ├── env/            # Path resolver, diagnostics, Flight Recorder logs, CLI
-│   ├── builder/        # Gradle-free APK builder (javac, D8, aapt, zipalign, apksigner)
-│   └── runner/         # Standalone runtime preparation, port probe, E2E tests
-├── app/                # Android host app (native splash, WebView, system bridges)
-├── web/                # Local web frontend, desktop mode toggle, themes
-├── env/                # Bionic userspace, Termux overlay, pkg manager, liblse_compat
-├── docs/assets/        # Screenshots, banners, and diagrams
-├── build.sh            # Root APK build script
-└── test_all_modules.sh # Test suite for all 6 modules
-```
-
-> [!TIP]
-> Each module in `modules/`, `app/`, `web/`, and `env/` includes its own dedicated `README.md` with in-depth technical documentation.
-
----
-
-<div align="center">
-  <sub>Licensed under the <a href="LICENSE">Apache 2.0 License</a></sub>
-</div>
+* **Upstream Project:** Built on top of [salmanbappi/antigravity-android](https://github.com/salmanbappi/antigravity-android).
+* **License:** Distributed under the [Apache License 2.0](LICENSE).

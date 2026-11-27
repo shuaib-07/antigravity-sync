@@ -364,7 +364,7 @@ def inject_account_switcher(content):
     if wmb_idx == -1:
         print("[web-patch] account switcher: wMb screen list not matched", file=sys.stderr)
         return content, False
-    content = content.replace(wmb_target, '[{screen:"General"},{screen:"RemotePC",label:"Remote PC"},{screen:"Accounts",label:"Accounts"},', 1)
+    content = content.replace(wmb_target, '[{screen:"General"},{screen:"RemotePC",label:"Remote PC"},{screen:"Accounts",label:"Accounts"},{screen:"About",label:"About"},', 1)
 
     xmb_m = re.search(
         r'(function\s+[A-Za-z0-9_$]+\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{return\s+[A-Za-z0-9_$]+\.map\(([A-Za-z0-9_$]+)=>\4\.screen\)\.filter\(\4=>)(\(!([A-Za-z0-9_$]+)\.includes\(\4\)\|\|\3\.includes\(\4\)\)&&\2\(\4\)\)\})',
@@ -377,7 +377,7 @@ def inject_account_switcher(content):
     xmb_c = xmb_m.group(4)
     content = content.replace(
         xmb_m.group(0),
-        f"{xmb_m.group(1)}{xmb_c}===\"RemotePC\"||{xmb_c}===\"Accounts\"||{xmb_m.group(5)}",
+        f"{xmb_m.group(1)}{xmb_c}===\"RemotePC\"||{xmb_c}===\"Accounts\"||{xmb_c}===\"About\"||{xmb_m.group(5)}",
         1,
     )
 
@@ -412,9 +412,15 @@ def inject_account_switcher(content):
         f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
         f"BI:{bi_comp},Ew:{ew_comp}}}):null}}"
     )
+    ag_about_comp = (
+        f"function AgAboutScreen(){{"
+        f"return window.__agAboutUI?window.__agAboutUI.renderScreen({{"
+        f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
+        f"BI:{bi_comp},Ew:{ew_comp}}}):null}}"
+    )
     content = content.replace(
         oxb_m.group(0),
-        f"{ag_remote_comp}{ag_screen_comp}{oxb_m.group(1)}case \"RemotePC\":return {react_id}.createElement(AgRemotePCScreen,null);case \"Accounts\":return {react_id}.createElement(AgAccountsScreen,null);{oxb_m.group(2)}",
+        f"{ag_remote_comp}{ag_about_comp}{ag_screen_comp}{oxb_m.group(1)}case \"RemotePC\":return {react_id}.createElement(AgRemotePCScreen,null);case \"Accounts\":return {react_id}.createElement(AgAccountsScreen,null);case \"About\":return {react_id}.createElement(AgAboutScreen,null);{oxb_m.group(2)}",
         1,
     )
 

@@ -22,19 +22,30 @@ public final class SyncHostStore {
         public final String hostId;
         public final String hostname;
         public final String baseUrl;
+        public final String remoteUrl;
         public final String token;
         public final String relayUrl;
         public final String relayToken;
 
         public HostRecord(String hostId, String hostname, String baseUrl, String token) {
-            this(hostId, hostname, baseUrl, token, "", "");
+            this(hostId, hostname, baseUrl, "", token, "", "");
+        }
+
+        public HostRecord(String hostId, String hostname, String baseUrl, String remoteUrl, String token) {
+            this(hostId, hostname, baseUrl, remoteUrl, token, "", "");
         }
 
         public HostRecord(String hostId, String hostname, String baseUrl, String token,
                           String relayUrl, String relayToken) {
+            this(hostId, hostname, baseUrl, "", token, relayUrl, relayToken);
+        }
+
+        public HostRecord(String hostId, String hostname, String baseUrl, String remoteUrl,
+                          String token, String relayUrl, String relayToken) {
             this.hostId = hostId;
             this.hostname = hostname;
             this.baseUrl = baseUrl != null ? baseUrl : "";
+            this.remoteUrl = remoteUrl != null ? remoteUrl : "";
             this.token = token != null ? token : "";
             this.relayUrl = relayUrl != null ? relayUrl : "";
             this.relayToken = relayToken != null ? relayToken : "";
@@ -45,6 +56,7 @@ public final class SyncHostStore {
             obj.put("hostId", hostId);
             obj.put("hostname", hostname);
             obj.put("baseUrl", baseUrl);
+            obj.put("remoteUrl", remoteUrl);
             obj.put("token", token);
             obj.put("relayUrl", relayUrl);
             obj.put("relayToken", relayToken);
@@ -56,6 +68,7 @@ public final class SyncHostStore {
                     obj.optString("hostId", ""),
                     obj.optString("hostname", "PC"),
                     obj.optString("baseUrl", ""),
+                    obj.optString("remoteUrl", ""),
                     obj.optString("token", ""),
                     obj.optString("relayUrl", ""),
                     obj.optString("relayToken", "")
@@ -77,9 +90,9 @@ public final class SyncHostStore {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
                 HostRecord rec = HostRecord.fromJson(arr.getJSONObject(i));
-                boolean hasLan = !rec.baseUrl.isEmpty() && !rec.token.isEmpty();
+                boolean hasDirect = (!rec.baseUrl.isEmpty() || !rec.remoteUrl.isEmpty()) && !rec.token.isEmpty();
                 boolean hasRelay = !rec.relayUrl.isEmpty() && !rec.relayToken.isEmpty();
-                if (!rec.hostId.isEmpty() && (hasLan || hasRelay)) {
+                if (!rec.hostId.isEmpty() && (hasDirect || hasRelay)) {
                     out.add(rec);
                 }
             }
@@ -99,6 +112,7 @@ public final class SyncHostStore {
                             record.hostId,
                             record.hostname,
                             !record.baseUrl.isEmpty() ? record.baseUrl : existing.baseUrl,
+                            !record.remoteUrl.isEmpty() ? record.remoteUrl : existing.remoteUrl,
                             !record.token.isEmpty() ? record.token : existing.token,
                             !record.relayUrl.isEmpty() ? record.relayUrl : existing.relayUrl,
                             !record.relayToken.isEmpty() ? record.relayToken : existing.relayToken

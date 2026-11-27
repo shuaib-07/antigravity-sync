@@ -51,7 +51,7 @@ def main():
     target_sdk = env.get("TARGET_SDK", "28")
     is_debug = "true" if is_dev else "false"
 
-    pkg_dir = os.path.join(build_dir, "gen", *pkg_base.split("."))
+    pkg_dir = os.path.join(build_dir, "gen", "com", "agy")
     res_values_dir = os.path.join(build_dir, "res", "values")
     os.makedirs(pkg_dir, exist_ok=True)
     os.makedirs(res_values_dir, exist_ok=True)
@@ -59,7 +59,7 @@ def main():
     # 1. BuildConfig.java (always in com.agy package for source compatibility)
     build_config_path = os.path.join(pkg_dir, "BuildConfig.java")
     with open(build_config_path, "w", encoding="utf-8") as f:
-        f.write("package %s;\n\n" % pkg_base)
+        f.write("package com.agy;\n\n")
         f.write("public final class BuildConfig {\n")
         f.write("    private BuildConfig() {}\n\n")
         f.write("    public static final String APPLICATION_ID = %s;\n" % java_string(app_id))
@@ -94,14 +94,14 @@ def main():
         content = f.read()
 
     content = content.replace('${applicationId}', app_id)
+    content = content.replace('package="com.agy"', f'package="{app_id}"')
+    content = content.replace('com.agy.permission.INTERNAL_BROADCAST', f'{app_id}.permission.INTERNAL_BROADCAST')
     content = re.sub(r'android:versionName="[^"]+"', f'android:versionName="{app_version_name}"', content)
     content = re.sub(r'android:versionCode="[^"]+"', f'android:versionCode="{app_version_code}"', content)
 
     if is_dev:
-        content = content.replace('package="com.agy"', 'package="com.agy.dev"')
-        content = content.replace('com.agy.permission.INTERNAL_BROADCAST', 'com.agy.dev.permission.INTERNAL_BROADCAST')
         content = content.replace('<application', '<application android:debuggable="true"')
-        print(f"[*] Configured DEV manifest: package=com.agy.dev, debuggable=true")
+        print(f"[*] Configured DEV manifest: package={app_id}, debuggable=true")
 
     with open(target_manifest, "w", encoding="utf-8") as f:
         f.write(content)
