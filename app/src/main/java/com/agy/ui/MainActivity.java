@@ -525,6 +525,9 @@ public class MainActivity extends Activity
         }
         handler.removeCallbacks(pollServer);
         handler.post(pollServer);
+        if (appLoaded) {
+            UpdateChecker.checkOnLaunch(this);
+        }
     }
 
     private void refreshTheme() {

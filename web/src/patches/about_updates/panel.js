@@ -4,16 +4,26 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '2.34.15-sync.1',
+    version: '2.36.0.2',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Rebranded as Antigravity Sync (com.agy.sync) — installs cleanly alongside upstream Antigravity.',
-      'Tailscale permanent remote access (100% free) + Local LAN Wi-Fi pairing with built-in Setup Guide.',
-      'In-app GitHub Release auto-downloader & installer inside Settings -> About.',
-      'Android Studio (ACP Plugin) live chat mirror with Markdown rendering & project drawer.',
-      'Animated Remote PC reload button, floating Paste Image pill, and duplicate-device cleanup.'
+      'Upgraded to Antigravity Core 2.36.0 with updated atomic signatures & latest Prism code syntax highlighters.',
+      'Auto-switch remote pairing: Single QR scan stores both Local LAN and Tailscale URLs and switches seamlessly.',
+      'Check updates on every app launch with in-app animated downloader and direct package installer prompt.',
+      'Tailscale 100% free remote access guide with Android DNS conflict warnings and troubleshooting.',
+      'Fixed update modal z-index layering above Settings sheet and bottom chat composer.'
     ]
   };
+
+  // Inject keyframe animation for smooth progress bar shimmer
+  if (!document.getElementById('agy-update-modal-styles')) {
+    var style = document.createElement('style');
+    style.id = 'agy-update-modal-styles';
+    style.textContent =
+      '@keyframes agShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }' +
+      '@keyframes agModalPop { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }';
+    document.head.appendChild(style);
+  }
 
   function bridge() {
     return window.Android || window.AndroidBridge || null;
@@ -59,7 +69,7 @@
       openUpdateModal(st);
     } else if (st && (st.status === 'downloading' || st.status === 'ready' || st.status === 'error')) {
       if (document.getElementById('agy-native-modal-root')) {
-        renderModalContent(st.status === 'available' || st.status === 'downloading' || st.status === 'ready' || st.status === 'error' ? 'update' : 'whatsnew');
+        renderModalContent('update');
       }
     }
   };
@@ -68,14 +78,26 @@
 
   function ensureModalRoot() {
     var root = document.getElementById('agy-native-modal-root');
-    if (root) return root;
-    root = document.createElement('div');
-    root.id = 'agy-native-modal-root';
-    root.className = 'fixed inset-0 z-[99995] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-3';
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'agy-native-modal-root';
+      document.body.appendChild(root);
+    } else if (root.parentNode !== document.body || root !== document.body.lastElementChild) {
+      document.body.appendChild(root);
+    }
+    root.style.cssText =
+      'position: fixed !important;' +
+      'top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
+      'width: 100vw !important; height: 100vh !important;' +
+      'z-index: 1000000 !important;' +
+      'display: flex !important; align-items: center !important; justify-content: center !important;' +
+      'background: rgba(0, 0, 0, 0.75) !important;' +
+      'backdrop-filter: blur(8px) !important; -webkit-backdrop-filter: blur(8px) !important;' +
+      'padding: 16px !important; box-sizing: border-box !important;' +
+      'pointer-events: auto !important; overflow: hidden !important;';
     root.onclick = function (e) {
       if (e.target === root) closeModal();
     };
-    document.body.appendChild(root);
     return root;
   }
 
@@ -95,69 +117,125 @@
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  function formatBytes(bytes) {
+    var b = Number(bytes || 0);
+    if (b <= 0) return '';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    return (b / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
   function renderModalContent(mode) {
     currentModalMode = mode;
     var root = ensureModalRoot();
+
+    var cardBox = document.createElement('div');
+    cardBox.style.cssText =
+      'position: relative !important; width: 100% !important; max-width: 440px !important;' +
+      'max-height: calc(100vh - 80px) !important; display: flex !important; flex-direction: column !important;' +
+      'gap: 14px !important; background: #18181b !important; color: #f4f4f5 !important;' +
+      'border: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 20px !important;' +
+      'box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8) !important; padding: 20px !important;' +
+      'box-sizing: border-box !important; animation: agModalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;' +
+      'overflow: hidden !important; z-index: 1000001 !important;';
+
     if (mode === 'whatsnew') {
       var listHtml = WHATS_NEW.highlights.map(function (h) {
-        return '<li class="flex items-start gap-2 text-xs text-muted-foreground leading-relaxed">' +
-          '<span class="mt-1 w-1.5 h-1.5 rounded-full bg-primary shrink-0"></span><span>' + esc(h) + '</span></li>';
+        return '<li style="display:flex;align-items:flex-start;gap:10px;font-size:12.5px;color:#a1a1aa;line-height:1.5;">' +
+          '<span style="margin-top:6px;width:6px;height:6px;border-radius:9999px;background:#3b82f6;flex-shrink:0;"></span>' +
+          '<span>' + esc(h) + '</span></li>';
       }).join('');
-      root.innerHTML =
-        '<div class="w-full max-w-md rounded-2xl border border-border bg-card text-foreground shadow-2xl p-4 flex flex-col gap-3">' +
-        '<div class="flex items-center justify-between gap-2">' +
-        '<div><div class="text-sm font-semibold">' + esc(WHATS_NEW.title) + '</div>' +
-        '<div class="text-xs text-muted-foreground">Version ' + esc(WHATS_NEW.version) + '</div></div>' +
-        '<button type="button" id="agy-modal-close" class="px-2 py-1 rounded-lg text-xs text-muted-foreground hover:bg-secondary border-none bg-transparent cursor-pointer">✕</button>' +
+
+      cardBox.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+        '<div><div style="font-size:15px;font-weight:600;color:#fafafa;">' + esc(WHATS_NEW.title) + '</div>' +
+        '<div style="font-size:12px;color:#71717a;margin-top:2px;">Version ' + esc(WHATS_NEW.version) + '</div></div>' +
+        '<button type="button" id="agy-modal-close" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:14px;color:#a1a1aa;background:transparent;border:none;cursor:pointer;">✕</button>' +
         '</div>' +
-        '<ul class="m-0 p-0 list-none flex flex-col gap-2 max-h-64 overflow-y-auto">' + listHtml + '</ul>' +
-        '<div class="flex justify-end gap-2 pt-1">' +
-        '<button type="button" id="agy-modal-ok" class="px-3.5 py-2 rounded-xl text-xs font-medium bg-primary text-primary-foreground border-none cursor-pointer">Got it</button>' +
-        '</div>' +
+        '<ul style="margin:0;padding:4px 0;list-style:none;display:flex;flex-direction:column;gap:10px;max-height:min(44vh,320px);overflow-y:auto;">' + listHtml + '</ul>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">' +
+        '<button type="button" id="agy-modal-ok" style="padding:8px 18px;border-radius:12px;font-size:13px;font-weight:600;background:#2563eb;color:#ffffff;border:none;cursor:pointer;">Got it</button>' +
         '</div>';
-      document.getElementById('agy-modal-close').onclick = closeModal;
-      document.getElementById('agy-modal-ok').onclick = closeModal;
+
+      root.innerHTML = '';
+      root.appendChild(cardBox);
+
+      var closeBtn = document.getElementById('agy-modal-close');
+      if (closeBtn) closeBtn.onclick = closeModal;
+      var okBtn = document.getElementById('agy-modal-ok');
+      if (okBtn) okBtn.onclick = closeModal;
       return;
     }
 
     var st = window.__agLastUpdateState || readUpdateState();
     var bodyHtml = '';
     var footerHtml = '';
+
     if (st.status === 'downloading') {
       var pct = Math.max(0, Math.min(100, Number(st.progress || 0)));
+      var dlText = formatBytes(st.downloadedBytes);
+      var totText = formatBytes(st.totalBytes);
+      var sizeLabel = totText ? (dlText + ' / ' + totText) : (dlText || '');
+
       bodyHtml =
-        '<div class="text-xs text-muted-foreground">Downloading ' + esc(st.latestTag || 'update') + ' (' + pct + '%)...</div>' +
-        '<div class="w-full h-2 rounded-full bg-secondary overflow-hidden">' +
-        '<div class="h-full bg-primary transition-all" style="width:' + pct + '%"></div></div>';
-      footerHtml = '<button type="button" id="agy-modal-close" class="px-3 py-1.5 rounded-xl text-xs bg-secondary text-foreground border-none cursor-pointer">Hide</button>';
+        '<div style="display:flex;flex-direction:column;gap:12px;padding:4px 0;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;font-size:13px;">' +
+        '<span style="color:#d4d4d8;font-weight:500;">Downloading ' + esc(st.latestTag || 'update') + '</span>' +
+        '<span style="color:#60a5fa;font-weight:600;font-family:monospace;">' + pct + '%</span>' +
+        '</div>' +
+        '<div style="width:100%;height:10px;border-radius:9999px;background:rgba(255,255,255,0.08);overflow:hidden;position:relative;border:1px solid rgba(255,255,255,0.06);">' +
+        '<div style="height:100%;width:' + pct + '%;background:linear-gradient(90deg,#2563eb,#3b82f6,#60a5fa);border-radius:9999px;transition:width 0.25s cubic-bezier(0.4,0,0.2,1);box-shadow:0 0 12px rgba(59,130,246,0.6);position:relative;">' +
+        '<div style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.4),transparent);animation:agShimmer 1.4s infinite linear;"></div>' +
+        '</div>' +
+        '</div>' +
+        '<div style="display:flex;justify-content:space-between;font-size:11px;color:#71717a;">' +
+        '<span>' + esc(sizeLabel) + '</span>' +
+        '<span>Package installer prompts next</span>' +
+        '</div>' +
+        '</div>';
+
+      footerHtml = '<button type="button" id="agy-modal-close" style="padding:8px 16px;border-radius:12px;font-size:12.5px;font-weight:500;background:#27272a;color:#d4d4d8;border:none;cursor:pointer;">Hide</button>';
     } else if (st.status === 'ready') {
-      bodyHtml = '<div class="text-xs text-muted-foreground">APK downloaded. Opening Android package installer...</div>';
+      bodyHtml =
+        '<div style="display:flex;flex-direction:column;gap:8px;padding:6px 0;">' +
+        '<div style="font-size:13.5px;color:#34d399;font-weight:600;display:flex;align-items:center;gap:6px;">' +
+        '<span>✓</span> Download Complete' +
+        '</div>' +
+        '<div style="font-size:12px;color:#a1a1aa;line-height:1.4;">The Android package installer has opened. If you dismissed the system prompt, tap below to install now.</div>' +
+        '</div>';
       footerHtml =
-        '<button type="button" id="agy-modal-close" class="px-3 py-1.5 rounded-xl text-xs bg-secondary text-foreground border-none cursor-pointer">Close</button>' +
-        '<button type="button" id="agy-modal-dl" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-primary text-primary-foreground border-none cursor-pointer">Install Again</button>';
+        '<button type="button" id="agy-modal-close" style="padding:8px 16px;border-radius:12px;font-size:12.5px;font-weight:500;background:#27272a;color:#d4d4d8;border:none;cursor:pointer;">Done</button>' +
+        '<button type="button" id="agy-modal-dl" style="padding:8px 18px;border-radius:12px;font-size:12.5px;font-weight:600;background:#2563eb;color:#ffffff;border:none;cursor:pointer;">Install Now</button>';
     } else if (st.status === 'error') {
-      bodyHtml = '<div class="text-xs text-red-400">' + esc(st.error || 'Update failed') + '</div>';
-      footerHtml = '<button type="button" id="agy-modal-close" class="px-3 py-1.5 rounded-xl text-xs bg-secondary text-foreground border-none cursor-pointer">Close</button>';
+      bodyHtml =
+        '<div style="padding:8px 0;display:flex;flex-direction:column;gap:6px;">' +
+        '<div style="font-size:13px;color:#f87171;font-weight:600;">Update Failed</div>' +
+        '<div style="font-size:12px;color:#a1a1aa;">' + esc(st.error || 'Unable to download release APK.') + '</div>' +
+        '</div>';
+      footerHtml = '<button type="button" id="agy-modal-close" style="padding:8px 16px;border-radius:12px;font-size:12.5px;font-weight:500;background:#27272a;color:#d4d4d8;border:none;cursor:pointer;">Close</button>';
     } else {
       bodyHtml =
-        '<div class="text-xs text-muted-foreground">New version <strong class="text-foreground">' + esc(st.latestTag) + '</strong> is available (current v' + esc(st.currentVersion || '') + ').</div>' +
-        '<pre class="m-0 p-2.5 rounded-xl bg-secondary/60 text-[11px] text-muted-foreground whitespace-pre-wrap max-h-48 overflow-y-auto">' + esc(st.changelog || 'Bug fixes and improvements.') + '</pre>';
+        '<div style="display:flex;flex-direction:column;gap:10px;">' +
+        '<div style="font-size:12.5px;color:#a1a1aa;">New version <strong style="color:#ffffff;">' + esc(st.latestTag || 'available') + '</strong> is available (current v' + esc(st.currentVersion || '') + ').</div>' +
+        '<pre style="margin:0;padding:12px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.06);font-size:11.5px;color:#9ca3af;white-space:pre-wrap;max-height:min(35vh,240px);overflow-y:auto;font-family:inherit;line-height:1.45;">' + esc(st.changelog || 'Bug fixes, performance improvements, and upstream core updates.') + '</pre>' +
+        '</div>';
       footerHtml =
-        '<button type="button" id="agy-modal-close" class="px-3 py-1.5 rounded-xl text-xs bg-secondary text-foreground border-none cursor-pointer">Later</button>' +
-        '<button type="button" id="agy-modal-dl" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-primary text-primary-foreground border-none cursor-pointer">Download & Install</button>';
+        '<button type="button" id="agy-modal-close" style="padding:8px 16px;border-radius:12px;font-size:12.5px;font-weight:500;background:#27272a;color:#d4d4d8;border:none;cursor:pointer;">Later</button>' +
+        '<button type="button" id="agy-modal-dl" style="padding:8px 18px;border-radius:12px;font-size:12.5px;font-weight:600;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#ffffff;border:none;cursor:pointer;box-shadow:0 4px 12px rgba(37,99,235,0.35);">Download & Install</button>';
     }
 
-    root.innerHTML =
-      '<div class="w-full max-w-md rounded-2xl border border-border bg-card text-foreground shadow-2xl p-4 flex flex-col gap-3">' +
-      '<div class="flex items-center justify-between gap-2">' +
-      '<div class="text-sm font-semibold">App Update</div>' +
-      '<button type="button" id="agy-modal-x" class="px-2 py-1 rounded-lg text-xs text-muted-foreground hover:bg-secondary border-none bg-transparent cursor-pointer">✕</button>' +
+    cardBox.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+      '<div style="font-size:15px;font-weight:600;color:#fafafa;">App Update</div>' +
+      '<button type="button" id="agy-modal-x" style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:8px;font-size:14px;color:#a1a1aa;background:transparent;border:none;cursor:pointer;">✕</button>' +
       '</div>' +
       bodyHtml +
-      '<div class="flex justify-end gap-2 pt-1">' + footerHtml + '</div>' +
-      '</div>';
+      '<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">' + footerHtml + '</div>';
 
-    document.getElementById('agy-modal-x').onclick = closeModal;
+    root.innerHTML = '';
+    root.appendChild(cardBox);
+
+    var xBtn = document.getElementById('agy-modal-x');
+    if (xBtn) xBtn.onclick = closeModal;
     var cbtn = document.getElementById('agy-modal-close');
     if (cbtn) cbtn.onclick = closeModal;
     var dlBtn = document.getElementById('agy-modal-dl');
@@ -175,6 +253,7 @@
 
   function openUpdateModal(st) {
     if (st) window.__agLastUpdateState = st;
+    window.__agUpdateSheetDismissed = false;
     renderModalContent('update');
   }
 

@@ -50,6 +50,8 @@ public final class UpdateChecker {
     private static final AtomicBoolean LAUNCH_CHECKED = new AtomicBoolean(false);
     private static volatile String stateStatus = "idle";
     private static volatile int stateProgress = 0;
+    private static volatile long stateDownloadedBytes = 0L;
+    private static volatile long stateTotalBytes = 0L;
     private static volatile String stateLatestTag = "";
     private static volatile String stateApkUrl = "";
     private static volatile String stateHtmlUrl = RELEASES_PAGE_URL;
@@ -76,18 +78,9 @@ public final class UpdateChecker {
     private UpdateChecker() {
     }
 
-    /** Passive background check called once per app launch, throttled to once per 24h. */
+    /** Passive background check called on app launch without 24h throttling. */
     public static void checkOnLaunch(final Activity activity) {
         if (activity == null || activity.isFinishing()) {
-            return;
-        }
-        if (!LAUNCH_CHECKED.compareAndSet(false, true)) {
-            return;
-        }
-        SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        long last = prefs.getLong(KEY_LAST_CHECK_MS, 0L);
-        if (now - last < AUTO_CHECK_INTERVAL_MS) {
             return;
         }
         checkAsync(activity, false);
@@ -106,6 +99,8 @@ public final class UpdateChecker {
         try {
             o.put("status", stateStatus);
             o.put("progress", stateProgress);
+            o.put("downloadedBytes", stateDownloadedBytes);
+            o.put("totalBytes", stateTotalBytes);
             o.put("latestTag", stateLatestTag);
             o.put("apkUrl", stateApkUrl);
             o.put("htmlUrl", stateHtmlUrl);
@@ -137,9 +132,14 @@ public final class UpdateChecker {
     }
 
     private static void checkAsync(final Activity activity, final boolean manual) {
+        if ("checking".equals(stateStatus) || "downloading".equals(stateStatus)) {
+            return;
+        }
         final Context appCtx = activity.getApplicationContext();
         stateStatus = "checking";
         stateProgress = 0;
+        stateDownloadedBytes = 0L;
+        stateTotalBytes = 0L;
         stateError = "";
         emitState(activity);
         Thread t = new Thread(new Runnable() {
@@ -171,13 +171,6 @@ public final class UpdateChecker {
                         return;
                     }
 
-                    String skipped = prefs.getString(KEY_SKIPPED_TAG, "");
-                    if (!manual && info.tagName.equals(skipped)) {
-                        stateStatus = "idle";
-                        emitState(activity);
-                        return;
-                    }
-
                     stateStatus = "available";
                     emitState(activity);
                 } catch (final Exception e) {
@@ -201,6 +194,8 @@ public final class UpdateChecker {
         if ("downloading".equals(stateStatus)) return;
         stateStatus = "downloading";
         stateProgress = 0;
+        stateDownloadedBytes = 0L;
+        stateTotalBytes = 0L;
         stateError = "";
         emitState(activity);
         Thread t = new Thread(new Runnable() {
@@ -230,6 +225,8 @@ public final class UpdateChecker {
                         throw new Exception("Download failed (HTTP " + (conn != null ? conn.getResponseCode() : 0) + ")");
                     }
                     int total = conn.getContentLength();
+                    stateTotalBytes = total > 0 ? total : 0L;
+                    stateDownloadedBytes = 0L;
                     java.io.File dir = new java.io.File(activity.getCacheDir(), "updates");
                     if (!dir.exists()) dir.mkdirs();
                     java.io.File outFile = new java.io.File(dir, "antigravity-sync-update.apk");
@@ -242,9 +239,10 @@ public final class UpdateChecker {
                         while ((n = in.read(buf)) != -1) {
                             fos.write(buf, 0, n);
                             read += n;
+                            stateDownloadedBytes = read;
                             if (total > 0) {
                                 int pct = (int) Math.min(100L, (read * 100L) / total);
-                                if (pct != lastPct && (pct % 4 == 0 || pct == 100)) {
+                                if (pct != lastPct && (pct % 2 == 0 || pct == 100)) {
                                     lastPct = pct;
                                     stateProgress = pct;
                                     emitState(activity);
@@ -253,6 +251,9 @@ public final class UpdateChecker {
                         }
                     }
                     stateProgress = 100;
+                    if (stateTotalBytes > 0) {
+                        stateDownloadedBytes = stateTotalBytes;
+                    }
                     stateStatus = "ready";
                     emitState(activity);
 
