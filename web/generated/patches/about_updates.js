@@ -4,13 +4,13 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '2.36.0.2',
+    version: '3.0.2',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Upgraded to Antigravity Core 2.36.0 with updated atomic signatures & latest Prism code syntax highlighters.',
+      'Upgraded to Antigravity v3.0.2 with Core 2.36.0 and updated atomic runtime signatures.',
       'Auto-switch remote pairing: Single QR scan stores both Local LAN and Tailscale URLs and switches seamlessly.',
       'Check updates on every app launch with in-app animated downloader and direct package installer prompt.',
-      'Tailscale 100% free remote access guide with Android DNS conflict warnings and troubleshooting.',
+      'Tailscale Setup Guide with safeguards for both Android DNS and Windows Exit Node/DNS interference.',
       'Fixed update modal z-index layering above Settings sheet and bottom chat composer.'
     ]
   };

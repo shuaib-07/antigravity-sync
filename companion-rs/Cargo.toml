@@ -1,6 +1,6 @@
 [package]
 name = "antigravity-sync"
-version = "2.36.0"
+version = "3.0.2"
 edition = "2021"
 description = "Lightweight Rust Desktop Companion for Antigravity Android Sync"
 
