@@ -4,14 +4,14 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '3.0.2',
+    version: '3.0.3',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Upgraded to Antigravity v3.0.2 with Core 2.36.0 and updated atomic runtime signatures.',
+      'Fixed download progress blinking: Butter-smooth in-place progress bar and percentage updates.',
+      'Removed button glow styling for a clean, flat, modern interface.',
       'Auto-switch remote pairing: Single QR scan stores both Local LAN and Tailscale URLs and switches seamlessly.',
-      'Check updates on every app launch with in-app animated downloader and direct package installer prompt.',
-      'Tailscale Setup Guide with safeguards for both Android DNS and Windows Exit Node/DNS interference.',
-      'Fixed update modal z-index layering above Settings sheet and bottom chat composer.'
+      'Every-launch update checks with in-app animated downloader and direct package installer prompt.',
+      'Tailscale Setup Guide with safeguards for both Android DNS and Windows Exit Node/DNS interference.'
     ]
   };
 
@@ -128,15 +128,40 @@
     currentModalMode = mode;
     var root = ensureModalRoot();
 
-    var cardBox = document.createElement('div');
-    cardBox.style.cssText =
-      'position: relative !important; width: 100% !important; max-width: 440px !important;' +
-      'max-height: calc(100vh - 80px) !important; display: flex !important; flex-direction: column !important;' +
-      'gap: 14px !important; background: #18181b !important; color: #f4f4f5 !important;' +
-      'border: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 20px !important;' +
-      'box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8) !important; padding: 20px !important;' +
-      'box-sizing: border-box !important; animation: agModalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;' +
-      'overflow: hidden !important; z-index: 1000001 !important;';
+    var st = window.__agLastUpdateState || readUpdateState();
+
+    // Fast-path: if already showing downloading progress, update in-place without touching DOM or re-animating
+    if (mode === 'update' && st.status === 'downloading') {
+      var pctEl = document.getElementById('agy-dl-pct');
+      var barEl = document.getElementById('agy-dl-bar');
+      var sizeEl = document.getElementById('agy-dl-size');
+      if (pctEl && barEl) {
+        var pctVal = Math.max(0, Math.min(100, Number(st.progress || 0)));
+        var dlVal = formatBytes(st.downloadedBytes);
+        var totVal = formatBytes(st.totalBytes);
+        var sizeVal = totVal ? (dlVal + ' / ' + totVal) : (dlVal || '');
+        pctEl.textContent = pctVal + '%';
+        barEl.style.width = pctVal + '%';
+        if (sizeEl) sizeEl.textContent = sizeVal;
+        return;
+      }
+    }
+
+    var cardBox = document.getElementById('agy-native-modal-card');
+    if (!cardBox) {
+      cardBox = document.createElement('div');
+      cardBox.id = 'agy-native-modal-card';
+      cardBox.style.cssText =
+        'position: relative !important; width: 100% !important; max-width: 440px !important;' +
+        'max-height: calc(100vh - 80px) !important; display: flex !important; flex-direction: column !important;' +
+        'gap: 14px !important; background: #18181b !important; color: #f4f4f5 !important;' +
+        'border: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 20px !important;' +
+        'box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8) !important; padding: 20px !important;' +
+        'box-sizing: border-box !important; animation: agModalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;' +
+        'overflow: hidden !important; z-index: 1000001 !important;';
+      root.innerHTML = '';
+      root.appendChild(cardBox);
+    }
 
     if (mode === 'whatsnew') {
       var listHtml = WHATS_NEW.highlights.map(function (h) {
@@ -156,9 +181,6 @@
         '<button type="button" id="agy-modal-ok" style="padding:8px 18px;border-radius:12px;font-size:13px;font-weight:600;background:#2563eb;color:#ffffff;border:none;cursor:pointer;">Got it</button>' +
         '</div>';
 
-      root.innerHTML = '';
-      root.appendChild(cardBox);
-
       var closeBtn = document.getElementById('agy-modal-close');
       if (closeBtn) closeBtn.onclick = closeModal;
       var okBtn = document.getElementById('agy-modal-ok');
@@ -166,7 +188,6 @@
       return;
     }
 
-    var st = window.__agLastUpdateState || readUpdateState();
     var bodyHtml = '';
     var footerHtml = '';
 
@@ -180,15 +201,15 @@
         '<div style="display:flex;flex-direction:column;gap:12px;padding:4px 0;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;font-size:13px;">' +
         '<span style="color:#d4d4d8;font-weight:500;">Downloading ' + esc(st.latestTag || 'update') + '</span>' +
-        '<span style="color:#60a5fa;font-weight:600;font-family:monospace;">' + pct + '%</span>' +
+        '<span id="agy-dl-pct" style="color:#60a5fa;font-weight:600;font-family:monospace;">' + pct + '%</span>' +
         '</div>' +
         '<div style="width:100%;height:10px;border-radius:9999px;background:rgba(255,255,255,0.08);overflow:hidden;position:relative;border:1px solid rgba(255,255,255,0.06);">' +
-        '<div style="height:100%;width:' + pct + '%;background:linear-gradient(90deg,#2563eb,#3b82f6,#60a5fa);border-radius:9999px;transition:width 0.25s cubic-bezier(0.4,0,0.2,1);box-shadow:0 0 12px rgba(59,130,246,0.6);position:relative;">' +
-        '<div style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.4),transparent);animation:agShimmer 1.4s infinite linear;"></div>' +
+        '<div id="agy-dl-bar" style="height:100%;width:' + pct + '%;background:#3b82f6;border-radius:9999px;transition:width 0.25s cubic-bezier(0.4,0,0.2,1);position:relative;">' +
+        '<div style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.3),transparent);animation:agShimmer 1.5s infinite linear;"></div>' +
         '</div>' +
         '</div>' +
         '<div style="display:flex;justify-content:space-between;font-size:11px;color:#71717a;">' +
-        '<span>' + esc(sizeLabel) + '</span>' +
+        '<span id="agy-dl-size">' + esc(sizeLabel) + '</span>' +
         '<span>Package installer prompts next</span>' +
         '</div>' +
         '</div>';
@@ -220,7 +241,7 @@
         '</div>';
       footerHtml =
         '<button type="button" id="agy-modal-close" style="padding:8px 16px;border-radius:12px;font-size:12.5px;font-weight:500;background:#27272a;color:#d4d4d8;border:none;cursor:pointer;">Later</button>' +
-        '<button type="button" id="agy-modal-dl" style="padding:8px 18px;border-radius:12px;font-size:12.5px;font-weight:600;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#ffffff;border:none;cursor:pointer;box-shadow:0 4px 12px rgba(37,99,235,0.35);">Download & Install</button>';
+        '<button type="button" id="agy-modal-dl" style="padding:8px 18px;border-radius:12px;font-size:12.5px;font-weight:600;background:#2563eb;color:#ffffff;border:none;cursor:pointer;">Download & Install</button>';
     }
 
     cardBox.innerHTML =
@@ -230,9 +251,6 @@
       '</div>' +
       bodyHtml +
       '<div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">' + footerHtml + '</div>';
-
-    root.innerHTML = '';
-    root.appendChild(cardBox);
 
     var xBtn = document.getElementById('agy-modal-x');
     if (xBtn) xBtn.onclick = closeModal;
