@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v2.34.0)'
+        description: 'Release Tag (e.g. v2.36.0.2)'
         required: false
-        default: 'v2.34.15'
+        default: 'v2.36.0.2'
       draft:
         description: 'Create Draft Release'
         type: boolean
@@ -125,7 +125,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
-          name: ${{ format('Antigravity for Android {0}', github.event.inputs.tag_name || github.ref_name) }}
+          name: ${{ format('Antigravity for Android {0} (Core 2.36.0)', github.event.inputs.tag_name || github.ref_name) }}
           draft: ${{ github.event.inputs.draft || false }}
           prerelease: ${{ github.event.inputs.prerelease || false }}
           make_latest: true
@@ -135,7 +135,7 @@ jobs:
             dist/SHA256SUMS.txt
           body: |
             <div align="center">
-              <h3>Antigravity for Android</h3>
+              <h3>Antigravity for Android &bull; Core 2.36.0</h3>
               <p>Autonomous AI Coding Environment &bull; Native Bionic Userspace &bull; ARM64</p>
             </div>
 
@@ -151,14 +151,17 @@ jobs:
 
             ---
 
-            ### What's New in v2.34.15
+            ### What's New in v2.36.0.2 (Antigravity 2.36.0)
 
-            * **Settings → Account Fix:** Fixed `patch_main.py` hook placement and variable shadowing in the Account screen (`GOb`) so tapping the Account profile row opens smoothly alongside **Settings → Accounts**.
-            * **Account Vault & Instant Switcher:** Added **Settings → Accounts** and **Settings → Account → Saved Accounts** matching the native Settings design system, automatically saving logged-in credentials in an owner-only (`0600`) vault (`AccountVaultStore`) and enabling one-tap in-place account switching.
-            * **Clean UI Overlay:** Removed the floating `AGY` pill and `QuickControlSheet` (`Antigravity Control`) modal overlay for an unobstructed chat workspace.
-            * **Faster `pkg` Package Manager (`pkg_core.py`):** Mtime-cached `dpkg`/`Packages` indexing, full DFS dependency & upgrade planning with disk-space preflight, conditional `curl -z` updates, parallel `curl -Z --http2` downloads with per-file SHA256 mirror fallback, single-pass staged `.deb` validation/extraction with byte-length-preserving ELF prefix rewriting, `--keep-cache` flag, and de-prioritized `tuna` fallback in `repo.conf`.
-            * **Security Hardening & Lifecycle Stability:** Per-boot bearer token auth in `SystemGatewayServer`, token gating on mutating `AndroidBridge` calls, bounded `/exec` concurrency and timeouts, loopback core TLS pinning in WebView, persistent `fcntl.flock` on `daemon.lock` + deduplicated logging in `agy-daemon`, `SplashController` WebView teardown on dismiss, clickable `ForegroundNotification` resume intent, and capped crash/stderr logs.
-            * **Root, Chat Media & Update Checker:** Passive 24h `UpdateChecker`, clipboard/IME image paste in chat, native `RootBridge`/`RootResilience` (`agy-root`, `su`, `sudo`, `agy-sys`), and hardened Go TLS/DNS + `FileDownloader` blob spill recovery.
+            * **External Antigravity Versioning (`2.36.0.2`):** Switched to `<CORE_VERSION>.<APP_REV>` (`versionCode=2360002`) so the upstream Antigravity version (`2.36.0`) is visible outside the app (Android App Info, APK installer, GitHub tags) while tracking app bugfixes and features in the 4th segment.
+            * **In-App Release Notes Fix (`UpdateChecker`):** Fixed `extractChangelogPreview()` to skip the Packages table and display `### What's New` directly in the update dialog.
+            * **Shizuku Manager Visibility (`API_V23` + `V3_SUPPORT`):** Includes both `moe.shizuku.manager.permission.API_V23` and `moe.shizuku.client.V3_SUPPORT` manifest metadata for Shizuku Manager **Authorized applications** listing.
+            * **Auto-Refresh `AGENTS.md` on App Updates:** `OnboardingSeeder` refreshes `~/.gemini/config/AGENTS.md` whenever `APP_VERSION_CODE` increments, shipping corrected `pkg`, `agy-daemon`, `agy-notify`, `agy-root`/`agy-sys`, and `rish` documentation.
+            * **Upstream Antigravity 2.36.0:** Updated `language_server` (`2.36.0-5596661662220288`) and web UI bundle (`main.js`, `compiled_tailwind.css`, `prism-latex`), with updated `crash_suppressor`, `resolv_redirect`, and `web/patch_main.py` patches.
+            * **Startup Crash Fix (v2.35.3):** Includes the `MainActivity.onCreate` duplicate splash container attach fix.
+            * **WebView Crash Recovery & Native Splash:** Includes `onRenderProcessGone` automatic WebView recovery, `RENDERER_PRIORITY_BOUND`, and `NativeSplashDotsView` (~40 MB RAM saved on launch).
+            * **Mid-Range & Long-Session Tuning:** RAM-scaled `GOMEMLIMIT`/`GOGC`, 5.5 GB sidecar RAM threshold, granular ARMv8.0 crypto flags, buffered `core.log` rotation, debounced DNS sync, mobile `backdrop-filter` blur removal, adaptive `agy-daemon` sleep + log rotation, and `D8 --release` dexing.
+            * **Account Vault & Instant Switcher:** Persistent `0600` credential vault in **Settings → Accounts** and **Settings → Account → Saved Accounts**.
 
             ### Foundation Highlights
 
@@ -169,4 +172,4 @@ jobs:
             ---
 
             > [!NOTE]
-            > **Seamless Upgrades:** Built with the consistent embedded signing keystore (`APP_VERSION_CODE=23415`). You can install this update directly over previous v2.x releases without uninstalling or losing local projects.
+            > **Seamless Upgrades:** Built with the consistent embedded signing keystore (`APP_VERSION_CODE=2360002`). You can install this update directly over previous v2.x/v3.x releases without uninstalling or losing local projects.

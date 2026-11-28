@@ -9,7 +9,8 @@
   [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://android.com)
   [![ARM64](https://img.shields.io/badge/ARM64-v8.0--A%2B-1A73E8?style=for-the-badge&logo=arm&logoColor=white)](https://arm.com)
   [![Rust Companion](https://img.shields.io/badge/Rust-Desktop_Sync-000000?style=for-the-badge&logo=rust&logoColor=white)](companion-rs/)
-  [![Version](https://img.shields.io/badge/Version-2.34.15-6750A4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/shuaib-07/antigravity-sync/releases)
+  [![Version](https://img.shields.io/badge/Version-2.36.0.2-6750A4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/shuaib-07/antigravity-sync/releases)
+  [![Core](https://img.shields.io/badge/Core-2.36.0-4285F4?style=for-the-badge&logo=google&logoColor=white)](modules/core/spec/version.env)
   [![License](https://img.shields.io/badge/License-Apache_2.0-E65100?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
   <sub>Styled with [m3-Markdown-Badges](https://ziadoua.github.io/m3-Markdown-Badges/) · Built on [salmanbappi/antigravity-android](https://github.com/salmanbappi/antigravity-android)</sub>
@@ -98,3 +99,7 @@ wix build wix\main.wxs -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -o 
 
 * **Upstream Project:** Built on top of [salmanbappi/antigravity-android](https://github.com/salmanbappi/antigravity-android).
 * **License:** Distributed under the [Apache License 2.0](LICENSE).
+
+<div align="center">
+  <sub>Join the upstream <a href="https://discord.gg/r4XTBuWpvA">Discord Community</a> &bull; Licensed under the <a href="LICENSE">Apache 2.0 License</a></sub>
+</div>

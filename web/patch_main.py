@@ -29,21 +29,46 @@ def patch_main(file_path):
         print("[web-patch] Patched voice left_home unmount race condition")
         modified = True
 
-    # Separate AbortError from NotReadableError in $Nb
-    target_err = 'case "NotReadableError":case "AbortError":return oU("Microphone is in use or unavailable.");'
-    replacement_err = 'case "NotReadableError":return oU("Microphone is in use or unavailable.");case "AbortError":return oU("Microphone connection was aborted. Please retry.");'
-    if target_err in content:
-        content = content.replace(target_err, replacement_err)
-        print("[web-patch] Patched voice AbortError message")
-        modified = True
+    # Separate AbortError from NotReadableError in microphone error handler
+    err_anchor = 'case "NotReadableError":case "AbortError":'
+    err_idx = content.find(err_anchor)
+    if err_idx != -1:
+        err_win = content[err_idx:min(len(content), err_idx + 200)]
+        err_m = re.search(
+            r'case "NotReadableError":case "AbortError":return ([A-Za-z0-9_$]+)\("Microphone is in use or unavailable\."\);',
+            err_win,
+        )
+        if err_m:
+            err_fn = err_m.group(1)
+            content = content.replace(
+                err_m.group(0),
+                f'case "NotReadableError":return {err_fn}("Microphone is in use or unavailable.");'
+                f'case "AbortError":return {err_fn}("Microphone connection was aborted. Please retry.");',
+                1,
+            )
+            print("[web-patch] Patched voice AbortError message")
+            modified = True
 
     # Use Blob URL fallback for AudioWorklet addModule
-    target_worklet = 'G(await E(I.audioWorklet.addModule("data:application/javascript;base64,"+btoa(W1a))))'
-    replacement_worklet = 'G(await E(I.audioWorklet.addModule(window.URL&&window.Blob?URL.createObjectURL(new Blob([W1a],{type:"application/javascript"})):"data:application/javascript;base64,"+btoa(W1a))))'
-    if target_worklet in content:
-        content = content.replace(target_worklet, replacement_worklet)
-        print("[web-patch] Patched audioWorklet addModule to use Blob URL fallback")
-        modified = True
+    wk_anchor = '.audioWorklet.addModule("data:application/javascript;base64,"+btoa('
+    wk_idx = content.find(wk_anchor)
+    if wk_idx != -1:
+        wk_win = content[max(0, wk_idx - 120):min(len(content), wk_idx + 120)]
+        worklet_m = re.search(
+            r'([A-Za-z0-9_$]+)\(await ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\.audioWorklet\.addModule\("data:application/javascript;base64,"\+btoa\(([A-Za-z0-9_$]+)\)\)\)\)',
+            wk_win,
+        )
+        if worklet_m:
+            cb, await_fn, ctx_var, src_var = worklet_m.groups()
+            content = content.replace(
+                worklet_m.group(0),
+                f'{cb}(await {await_fn}({ctx_var}.audioWorklet.addModule('
+                f'window.URL&&window.Blob?URL.createObjectURL(new Blob([{src_var}],{{type:"application/javascript"}})):'
+                f'"data:application/javascript;base64,"+btoa({src_var}))))',
+                1,
+            )
+            print("[web-patch] Patched audioWorklet addModule to use Blob URL fallback")
+            modified = True
 
     # Ensure any pre-existing setDesktopMode(v) call passes the native bridge token.
     legacy_desktop_call = "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(v)"
@@ -191,13 +216,8 @@ def inject_account_switcher(content):
     gob_win = content[max(0, gob_idx - 2500):min(len(content), gob_idx + 4500)]
 
     gob_m = re.search(
-        r'var\s+([A-Za-z0-9_$]+)=\(\{isActive:[A-Za-z0-9_$]+\}=\{\}\)=>\{var\s+([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(\)\.core\.authService,.*?'
-        r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\),([A-Za-z0-9_$]+)=\5\(([A-Za-z0-9_$]+)\),.*?'
-        r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(\),.*?'
-        r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(\),.*?'
-        r'([A-Za-z0-9_$]+)=\9\.get\("isRemoteControl"\)\?\?!1,([A-Za-z0-9_$]+)=\11\.useCloseSettings\(\)',
+        r'var\s+([A-Za-z0-9_$]+)=\(\{isActive:[A-Za-z0-9_$]+\}=\{\}\)=>\{var\s+([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(\)\.core\.authService\b',
         gob_win,
-        re.DOTALL,
     )
     if not gob_m:
         print("[web-patch] account switcher: GOb header pattern not matched", file=sys.stderr)
@@ -205,15 +225,42 @@ def inject_account_switcher(content):
 
     auth_svc_var = gob_m.group(2)
     sd_fn = gob_m.group(3)
-    user_status_var = gob_m.group(4)
-    el_fn = gob_m.group(5)
-    sb_sel = gob_m.group(6)
-    auth_state_var = gob_m.group(7)
-    xk_sel = gob_m.group(8)
-    nj_fn = gob_m.group(10)
-    ol_fn = gob_m.group(12)
-    is_rc_var = gob_m.group(13)
-    close_settings_var = gob_m.group(14)
+    gob_hdr_tail = gob_win[gob_m.start():min(len(gob_win), gob_m.start() + 900)]
+
+    sel_m = re.search(
+        r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\),([A-Za-z0-9_$]+)=\2\(([A-Za-z0-9_$]+)\)',
+        gob_hdr_tail,
+    )
+    if not sel_m:
+        print("[web-patch] account switcher: GOb selector bindings not matched", file=sys.stderr)
+        return content, False
+    user_status_var, el_fn, sb_sel, auth_state_var, xk_sel = sel_m.groups()
+
+    rc_m = re.search(r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\.get\("isRemoteControl"\)\?\?!1', gob_hdr_tail)
+    nj_call_m = re.search(
+        rf'\b{re.escape(rc_m.group(2))}=([A-Za-z0-9_$]+)\(\)' if rc_m else r'([A-Za-z0-9_$]+)=\1\(\)',
+        gob_hdr_tail,
+    ) if rc_m else None
+    if not rc_m or not nj_call_m:
+        print("[web-patch] account switcher: GOb remote-control settings binding not matched", file=sys.stderr)
+        return content, False
+    is_rc_var = rc_m.group(1)
+    nj_fn = nj_call_m.group(1)
+
+    gob_tail_preview = content[gob_idx:min(len(content), gob_idx + 5200)]
+    login_click_m = re.search(
+        rf'onClick:\(\)=>\{{([A-Za-z0-9_$]+)\(\);{re.escape(auth_svc_var)}\.showLoginFlow\(\)\}}',
+        gob_tail_preview,
+    )
+    close_hook_m = re.search(
+        rf'\b{re.escape(login_click_m.group(1))}=([A-Za-z0-9_$]+)\(\)(\.useCloseSettings\(\))?',
+        gob_hdr_tail,
+    ) if login_click_m else None
+    if not login_click_m or not close_hook_m:
+        print("[web-patch] account switcher: GOb closeSettings hook not matched", file=sys.stderr)
+        return content, False
+    close_settings_var = login_click_m.group(1)
+    close_settings_expr = f"{close_hook_m.group(1)}(){close_hook_m.group(2) or ''}"
 
     # Locate LU, PU, NU, OU, BI, Dgb, Ew, eE, react_id
     lu_m = re.search(
@@ -397,7 +444,7 @@ def inject_account_switcher(content):
     ag_screen_comp = (
         f"function AgAccountsScreen(){{"
         f"var _u={el_fn}({sb_sel}),_au={el_fn}({xk_sel}),_as={sd_fn}().core.authService,"
-        f"_rf={kb_fn}(),_st={cl_fn}(),_cs={ol_fn}().useCloseSettings(),"
+        f"_rf={kb_fn}(),_st={cl_fn}(),_cs={close_settings_expr},"
         f"_rc={nj_fn}().get(\"isRemoteControl\")??!1;"
         f"return window.__agAccountSwitcher?window.__agAccountSwitcher.renderScreen({{"
         f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"

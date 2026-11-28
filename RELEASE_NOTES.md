@@ -1,3 +1,85 @@
+# Antigravity for Android v2.36.0.2 (Antigravity Core 2.36.0)
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.36.0.2)
+
+### 1. External Version Format & Release Notes
+* **4-Part `CORE.APP_REV` Versioning (`2.36.0.2` / `versionCode 2360002`):** Antigravity core version (`2.36.0`) is now visible directly outside the app (Android App Info, APK installer, GitHub Release tag/title), with the 4th segment tracking Android app fixes and features.
+* **In-App Update Preview Fix (`UpdateChecker`):** Fixed changelog preview parsing to start from `### What's New` instead of truncating after `### Packages & Artifacts`.
+* **Diagnostics & Update Prompt:** `LogExporter` and `UpdateChecker` include both the app revision and `Core 2.36.0`.
+
+### 2. Shizuku & Agent Environment Fixes (from v3.0.0–v3.0.1)
+* **Shizuku Manager Visibility:** Declared both `moe.shizuku.manager.permission.API_V23` and `<meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />` in `AndroidManifest.xml`.
+* **Auto-Refresh `AGENTS.md` on Upgrade:** `OnboardingSeeder` refreshes `~/.gemini/config/AGENTS.md` whenever `APP_VERSION_CODE` increments, with corrected instructions for `pkg`, `agy-daemon`, `agy-notify`, `agy-root`/`agy-sys`, `rish`, and reserved ports.
+
+---
+
+# Antigravity for Android v2.36.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.36.0)
+
+### 1. Upstream Antigravity 2.36.0 Core & Web UI
+* Updated core `language_server` (`2.36.0-5596661662220288`) and web UI assets (`main.js`, `compiled_tailwind.css`, `prism/components/prism-latex.min.js`).
+* Updated `crash_suppressor` CPU and 24-byte `setup_dl_debug_hook` ATOMIC signatures for `2.36.0` (covering both embedded ELFs without clobbering adjacent instructions) and added `2.36.0` `net.defaultNS` offsets to `resolv_redirect`.
+* Updated `web/patch_main.py` for `2.36.0` minified Settings (`lo()` `closeSettings` hook) and generalized voice `AbortError` / `audioWorklet` Blob fallback matching.
+
+---
+
+# Antigravity for Android v2.35.3
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.35.3)
+
+### 1. Startup Crash Fix
+* Fixed an `IllegalStateException` crash on launch in `MainActivity.onCreate` caused by attaching `SplashController`'s container to `rootLayout` twice after the `NativeSplashDotsView` refactor in `v2.35.2`.
+
+---
+
+# Antigravity for Android v2.35.2
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.35.2)
+
+### 1. Upstream Antigravity 2.35.2 Core & Web UI
+* Updated core `language_server` (`2.35.2-4585983447007232`) and web UI assets (`main.js`, `compiled_tailwind.css`, `shiki_worker.js`, `page_agent_bundle.js`, `page_facade_bundle.js`, `prism/`, `voices/`).
+* Updated `pidfd`, `crash_suppressor`, and `resolv_redirect` ELF patches for `2.35.2`, adding dynamic ELF `.rela.dyn` fallback resolution for `net.defaultNS`.
+
+### 2. Mid-Range Device & Long-Session Performance Optimizations
+* **WebView Resilience & Native Splash:** Implemented `onRenderProcessGone` auto-recovery and `RENDERER_PRIORITY_BOUND` in `AgyWebViewClient`/`WebViewFactory`, and switched `SplashController` to `NativeSplashDotsView` (saving ~40 MB RAM on startup).
+* **Go Memory & ARMv8.0 Tuning:** Added RAM-scaled `GOMEMLIMIT`/`GOGC`, raised `--enable_sidecars` threshold to 5.5 GB RAM, and applied granular `GODEBUG` crypto flags so hardware AES/SHA stays active when LSE `atomics` are absent.
+* **Reduced I/O, GPU & Background Overhead:** Added buffered in-session `core.log` rotation, debounced/deduped `NetworkConfigWriter`, cached `LocalAssetServer` paths, disabled mobile `backdrop-filter` blurs in `gpu.js`, filtered streaming `#root` mutations in `touch_model_menu`, added adaptive idle sleep + log rotation to `agy-daemon`, switched ring buffers to `ArrayDeque`, and enabled `D8 --release` dexing.
+
+---
+
 # Antigravity for Android v2.34.15
 
 ## Release Packages
