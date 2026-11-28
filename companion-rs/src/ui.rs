@@ -635,6 +635,10 @@ impl eframe::App for CompanionApp {
                                     ui.label(egui::RichText::new("5. Scan the QR code once from Settings -> Remote PC. It saves BOTH LAN (home Wi-Fi, Tailscale OFF) and Tailscale (5G, Tailscale ON) and auto-switches!").size(11.0).color(FG_MUTED));
                                     ui.add_space(4.0);
                                     ui.label(egui::RichText::new("IMPORTANT (Mobile Internet Fix): In the Tailscale Android app -> tap top-right Settings/Account icon -> turn 'Use Tailscale DNS' OFF (or else internet may not work on mobile), and set Android Settings -> Network & internet -> Private DNS to Automatic or Off.").size(11.0).strong().color(AMBER_WARN));
+                                    ui.add_space(3.0);
+                                    ui.label(egui::RichText::new("To ensure no extra desktop features interfere:").size(11.0).strong().color(AMBER_WARN));
+                                    ui.label(egui::RichText::new("• Check Exit Node: Right-click the Tailscale icon in the Windows Taskbar System Tray (near the clock). Hover over Exit Nodes → ensure None is selected (so your regular internet doesn't route through another machine).").size(11.0).color(FG_MUTED));
+                                    ui.label(egui::RichText::new("• DNS Setting: If you open Tailscale Settings / Preferences, ensure 'Use Tailscale DNS settings' is toggled OFF (or run `tailscale set --accept-dns=false` in cmd).").size(11.0).color(FG_MUTED));
                                     ui.add_space(4.0);
                                     if secondary_button(ui, "Open Tailscale Admin Console").clicked() {
                                         let _ = std::process::Command::new("cmd").args(["/C", "start", "https://login.tailscale.com/admin/machines"]).spawn();

@@ -462,12 +462,15 @@
             E.createElement(OU, { label: '5. Pair Once & Auto-Switch Anywhere', description: 'Scan the QR code once — it saves BOTH your LAN URL (for home Wi-Fi with Tailscale OFF) and Tailscale URL (for 5G/external Wi-Fi with Tailscale ON) and switches automatically.' })
           )
         ),
-        E.createElement(PU, { title: 'IMPORTANT: Prevent Mobile Internet Drops' },
+        E.createElement(PU, { title: 'IMPORTANT: Safeguards to Prevent Connection Issues' },
           E.createElement(NU, null,
-            E.createElement('div', { className: 'px-3 py-2.5 flex flex-col gap-1.5' },
-              E.createElement('div', { className: 'text-sm font-semibold text-amber-400' }, 'Important DNS Settings on Android'),
+            E.createElement('div', { className: 'px-3 py-2.5 flex flex-col gap-2' },
+              E.createElement('div', { className: 'text-sm font-semibold text-amber-400' }, 'Mobile (Android) Settings:'),
               E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '1. In the Tailscale Android app -> tap the top-right Settings/Account icon -> turn "Use Tailscale DNS" OFF — OR ELSE THE INTERNET MIGHT NOT WORK IN MOBILE.'),
-              E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '2. Android Settings -> Network & internet -> Private DNS -> set to "Automatic" or "Off".')
+              E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '2. Android Settings -> Network & internet -> Private DNS -> set to "Automatic" or "Off".'),
+              E.createElement('div', { className: 'text-sm font-semibold text-amber-400 mt-2' }, 'To ensure no extra desktop features interfere:'),
+              E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '• Check Exit Node: Right-click the Tailscale icon in the Windows Taskbar System Tray (near the clock). Hover over Exit Nodes → ensure None is selected (or no exit node active) so your regular internet doesn\'t route through another machine.'),
+              E.createElement('div', { className: 'text-xs font-semibold text-foreground' }, '• DNS Setting: If you open Tailscale Settings / Preferences, ensure "Use Tailscale DNS settings" is toggled OFF (or run `tailscale set --accept-dns=false` in cmd).')
             )
           )
         ),
