@@ -136,7 +136,8 @@ fn main() {
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_inner_size([540.0, 600.0])
+            .with_inner_size([580.0, 840.0])
+            .with_min_inner_size([540.0, 720.0])
             .with_icon(std::sync::Arc::new(app_icon))
             .with_resizable(true),
         ..Default::default()

@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::autostart::{is_autostart_enabled, set_autostart};
+use crate::autostart::{
+    is_autostart_enabled, is_tailscale_autostart_enabled, is_tailscale_installed, set_autostart,
+    set_tailscale_autostart,
+};
 use crate::detect_tailscale_ip;
 use crate::discovery::{list_all_sessions, HubInfo};
 use crate::server::AppState;
@@ -57,6 +60,8 @@ pub struct CompanionApp {
     rt_handle: tokio::runtime::Handle,
     _tray: Option<TrayIcon>,
     autostart: bool,
+    tailscale_autostart: bool,
+    safeguards_status: Option<(String, bool)>,
     cached_qr_uri: String,
     cached_qr_tex: Option<egui::TextureHandle>,
     update_info: std::sync::Arc<std::sync::Mutex<(String, Option<String>)>>,
@@ -137,16 +142,20 @@ fn card_frame() -> egui::Frame {
 }
 
 fn badge(ui: &mut egui::Ui, text: &str, tone: u8) {
+    live_badge(ui, text, tone, false);
+}
+
+fn live_badge(ui: &mut egui::Ui, text: &str, tone: u8, animated_ping: bool) {
     let (fill, stroke, fg, dot) = match tone {
         1 => (
-            egui::Color32::from_rgba_unmultiplied(34, 197, 94, 30),
-            egui::Color32::from_rgba_unmultiplied(34, 197, 94, 90),
+            egui::Color32::from_rgba_unmultiplied(34, 197, 94, 25),
+            egui::Color32::from_rgba_unmultiplied(34, 197, 94, 85),
             GREEN_TEXT,
             GREEN_OK,
         ),
         2 => (
-            egui::Color32::from_rgba_unmultiplied(245, 158, 11, 30),
-            egui::Color32::from_rgba_unmultiplied(245, 158, 11, 90),
+            egui::Color32::from_rgba_unmultiplied(245, 158, 11, 25),
+            egui::Color32::from_rgba_unmultiplied(245, 158, 11, 85),
             egui::Color32::from_rgb(252, 211, 77),
             AMBER_WARN,
         ),
@@ -156,12 +165,25 @@ fn badge(ui: &mut egui::Ui, text: &str, tone: u8) {
         .fill(fill)
         .stroke(egui::Stroke::new(1.0_f32, stroke))
         .rounding(egui::Rounding::same(99.0))
-        .inner_margin(egui::Margin::symmetric(9.0, 3.0))
+        .inner_margin(egui::Margin::symmetric(10.0, 3.5))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 3.0, dot);
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                let painter = ui.painter();
+                if animated_ping && tone == 1 {
+                    let time = ui.input(|i| i.time);
+                    let phase = (time * 1.4).fract() as f32;
+                    let ping_r = 3.5 + phase * 5.5;
+                    let ping_alpha = ((1.0 - phase) * 170.0) as u8;
+                    painter.circle_stroke(
+                        rect.center(),
+                        ping_r,
+                        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(34, 197, 94, ping_alpha)),
+                    );
+                    ui.ctx().request_repaint();
+                }
+                painter.circle_filled(rect.center(), 3.5, dot);
                 ui.label(egui::RichText::new(text).size(11.0).color(fg));
             });
         });
@@ -268,6 +290,8 @@ impl CompanionApp {
             rt_handle,
             _tray: tray,
             autostart: is_autostart_enabled(),
+            tailscale_autostart: is_tailscale_autostart_enabled(),
+            safeguards_status: None,
             update_info: std::sync::Arc::new(std::sync::Mutex::new((String::from("Check GitHub Releases for updates"), None))),
             show_tailscale_guide: false,
             tailscale_url: initial_ts,
@@ -365,6 +389,23 @@ impl CompanionApp {
                             }
                         });
                     });
+                    if is_tailscale_installed() {
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(egui::RichText::new("Start Tailscale on Windows Login").size(13.0).strong().color(FG_PRIMARY));
+                                ui.label(egui::RichText::new("Runs Tailscale tray on boot for 24/7 remote pairing").size(11.5).color(FG_MUTED));
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let mut ts_auto = self.tailscale_autostart;
+                                if animated_switch(ui, "wiz_ts_auto", &mut ts_auto) && set_tailscale_autostart(ts_auto).is_ok() {
+                                    self.tailscale_autostart = ts_auto;
+                                }
+                            });
+                        });
+                    }
                     ui.add_space(18.0);
                     ui.horizontal(|ui| {
                         if secondary_button(ui, "Skip").clicked() {
@@ -520,7 +561,19 @@ impl eframe::App for CompanionApp {
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let hubs_label = format!("{} Active", self.cached_hubs.len());
-                        badge(ui, &hubs_label, if self.cached_hubs.is_empty() { 0 } else { 1 });
+                        live_badge(ui, &hubs_label, if self.cached_hubs.is_empty() { 0 } else { 1 }, true);
+                        if secondary_button(ui, "↻ Reload").clicked() {
+                            self.tailscale_url = detect_tailscale_ip()
+                                .map(|ip| format!("http://{}:{}", ip, self.state.port))
+                                .unwrap_or_default();
+                            let snap = self.rt_handle.block_on(list_all_sessions(&self.state.http_client, &self.state.antigravity_dir));
+                            self.cached_hubs = snap.hubs.clone();
+                            let state_clone = self.state.clone();
+                            self.rt_handle.spawn(async move {
+                                let mut w = state_clone.snapshot.write().await;
+                                *w = snap;
+                            });
+                        }
                     });
                 });
                 ui.add_space(8.0);
@@ -610,6 +663,30 @@ impl eframe::App for CompanionApp {
                             if secondary_button(ui, if self.show_tailscale_guide { "Hide Tailscale Guide" } else { "Tailscale Setup Guide" }).clicked() {
                                 self.show_tailscale_guide = !self.show_tailscale_guide;
                             }
+                            if secondary_button(ui, "Apply DNS Safeguards").clicked() {
+                                let ts_cli = if std::path::Path::new("C:\\Program Files\\Tailscale\\tailscale.exe").exists() {
+                                    "C:\\Program Files\\Tailscale\\tailscale.exe"
+                                } else {
+                                    "tailscale"
+                                };
+                                let output = std::process::Command::new(ts_cli)
+                                    .args(["set", "--accept-dns=false", "--exit-node-allow-lan-access=true"])
+                                    .output();
+                                match output {
+                                    Ok(out) if out.status.success() => {
+                                        self.safeguards_status = Some(("Safeguards applied: accept-dns=false & LAN access enabled.".to_string(), true));
+                                    }
+                                    Ok(out) => {
+                                        let note = String::from_utf8_lossy(&out.stderr);
+                                        let msg = if note.trim().is_empty() { String::from_utf8_lossy(&out.stdout) } else { note };
+                                        let clean_msg = msg.trim().to_string();
+                                        self.safeguards_status = Some((if clean_msg.is_empty() { "Command completed.".to_string() } else { clean_msg }, out.status.success()));
+                                    }
+                                    Err(e) => {
+                                        self.safeguards_status = Some((format!("Failed to run tailscale: {}", e), false));
+                                    }
+                                }
+                            }
                             if secondary_button(ui, "Download PC App").clicked() {
                                 let _ = std::process::Command::new("cmd").args(["/C", "start", "https://tailscale.com/download/windows"]).spawn();
                             }
@@ -617,6 +694,10 @@ impl eframe::App for CompanionApp {
                                 let _ = std::process::Command::new("cmd").args(["/C", "start", "https://play.google.com/store/apps/details?id=com.tailscale.ipn"]).spawn();
                             }
                         });
+                        if let Some((ref msg, ok)) = self.safeguards_status {
+                            ui.add_space(6.0);
+                            badge(ui, msg, if ok { 1 } else { 2 });
+                        }
                         if self.show_tailscale_guide {
                             ui.add_space(8.0);
                             egui::Frame::none()
@@ -747,7 +828,7 @@ impl eframe::App for CompanionApp {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
                                 ui.label(egui::RichText::new("Start on Windows Login").size(13.0).strong().color(FG_PRIMARY));
-                                ui.label(egui::RichText::new("Runs quietly in your taskbar hidden icons").size(11.5).color(FG_MUTED));
+                                ui.label(egui::RichText::new("Runs quietly in your taskbar system tray").size(11.5).color(FG_MUTED));
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let mut auto = self.autostart;
@@ -756,6 +837,23 @@ impl eframe::App for CompanionApp {
                                 }
                             });
                         });
+                        if is_tailscale_installed() {
+                            ui.add_space(8.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(egui::RichText::new("Start Tailscale on Windows Login").size(13.0).strong().color(FG_PRIMARY));
+                                    ui.label(egui::RichText::new("Runs Tailscale tray app on boot for seamless remote access").size(11.5).color(FG_MUTED));
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let mut ts_auto = self.tailscale_autostart;
+                                    if animated_switch(ui, "main_ts_auto", &mut ts_auto) && set_tailscale_autostart(ts_auto).is_ok() {
+                                        self.tailscale_autostart = ts_auto;
+                                    }
+                                });
+                            });
+                        }
                     });
                     ui.add_space(10.0);
 

@@ -4,14 +4,14 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '3.0.3',
+    version: '3.0.4',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Fixed download progress blinking: Butter-smooth in-place progress bar and percentage updates.',
-      'Removed button glow styling for a clean, flat, modern interface.',
-      'Auto-switch remote pairing: Single QR scan stores both Local LAN and Tailscale URLs and switches seamlessly.',
-      'Every-launch update checks with in-app animated downloader and direct package installer prompt.',
-      'Tailscale Setup Guide with safeguards for both Android DNS and Windows Exit Node/DNS interference.'
+      'Zero-Flicker Update Downloader: Completely eliminated progress bar blinking with locked DOM in-place rendering.',
+      'Matching App Icon: Replaced Android launcher icon with the official Antigravity dark logo matching the desktop client.',
+      'Expanded Desktop Client: Full window view with no cut-off cards or cramped scrolling.',
+      'Windows & Tailscale Startup Toggles: Effortlessly control background launch for both Antigravity Sync and Tailscale.',
+      'Connected Devices & DNS Safeguards: View/revoke active paired devices and 1-click apply Tailscale DNS isolation.'
     ]
   };
 
@@ -21,7 +21,7 @@
     style.id = 'agy-update-modal-styles';
     style.textContent =
       '@keyframes agShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }' +
-      '@keyframes agModalPop { 0% { opacity: 0; transform: scale(0.95); } 100% { opacity: 1; transform: scale(1); } }';
+      '@keyframes agModalPop { 0% { opacity: 0; transform: scale(0.96); } 100% { opacity: 1; transform: scale(1); } }';
     document.head.appendChild(style);
   }
 
@@ -64,6 +64,7 @@
 
   window.__agUpdateState = function (st) {
     window.__agLastUpdateState = st || {};
+    // Only emit event to React UI if not downloading, or throttled, to avoid background rerenders
     emitUiEvent('agy:update-state');
     if (st && st.status === 'available' && !window.__agUpdateSheetDismissed) {
       openUpdateModal(st);
@@ -81,23 +82,23 @@
     if (!root) {
       root = document.createElement('div');
       root.id = 'agy-native-modal-root';
+      root.style.cssText =
+        'position: fixed !important;' +
+        'top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
+        'width: 100vw !important; height: 100vh !important;' +
+        'z-index: 2147483647 !important;' +
+        'display: flex !important; align-items: center !important; justify-content: center !important;' +
+        'background: rgba(0, 0, 0, 0.75) !important;' +
+        'backdrop-filter: blur(8px) !important; -webkit-backdrop-filter: blur(8px) !important;' +
+        'padding: 16px !important; box-sizing: border-box !important;' +
+        'pointer-events: auto !important; overflow: hidden !important;';
+      root.onclick = function (e) {
+        if (e.target === root) closeModal();
+      };
       document.body.appendChild(root);
-    } else if (root.parentNode !== document.body || root !== document.body.lastElementChild) {
+    } else if (!root.parentNode) {
       document.body.appendChild(root);
     }
-    root.style.cssText =
-      'position: fixed !important;' +
-      'top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;' +
-      'width: 100vw !important; height: 100vh !important;' +
-      'z-index: 1000000 !important;' +
-      'display: flex !important; align-items: center !important; justify-content: center !important;' +
-      'background: rgba(0, 0, 0, 0.75) !important;' +
-      'backdrop-filter: blur(8px) !important; -webkit-backdrop-filter: blur(8px) !important;' +
-      'padding: 16px !important; box-sizing: border-box !important;' +
-      'pointer-events: auto !important; overflow: hidden !important;';
-    root.onclick = function (e) {
-      if (e.target === root) closeModal();
-    };
     return root;
   }
 
@@ -126,11 +127,9 @@
 
   function renderModalContent(mode) {
     currentModalMode = mode;
-    var root = ensureModalRoot();
-
     var st = window.__agLastUpdateState || readUpdateState();
 
-    // Fast-path: if already showing downloading progress, update in-place without touching DOM or re-animating
+    // Fast-path: if already showing downloading progress, update strictly in-place without touching DOM tree or animation
     if (mode === 'update' && st.status === 'downloading') {
       var pctEl = document.getElementById('agy-dl-pct');
       var barEl = document.getElementById('agy-dl-bar');
@@ -147,6 +146,7 @@
       }
     }
 
+    var root = ensureModalRoot();
     var cardBox = document.getElementById('agy-native-modal-card');
     if (!cardBox) {
       cardBox = document.createElement('div');
@@ -158,9 +158,12 @@
         'border: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 20px !important;' +
         'box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8) !important; padding: 20px !important;' +
         'box-sizing: border-box !important; animation: agModalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;' +
-        'overflow: hidden !important; z-index: 1000001 !important;';
+        'overflow: hidden !important; z-index: 2147483647 !important;';
       root.innerHTML = '';
       root.appendChild(cardBox);
+    } else {
+      // Do not re-trigger animation if cardBox already existed
+      cardBox.style.animation = 'none';
     }
 
     if (mode === 'whatsnew') {

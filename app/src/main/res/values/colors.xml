@@ -2,8 +2,8 @@
 <resources>
     <!-- Dark theme default across all window backgrounds -->
     <color name="window_background">#101010</color>
-    <!-- Adaptive launcher icon background for light/day; night override in values-night. -->
-    <color name="ic_launcher_background">#ffffff</color>
+    <!-- Adaptive launcher icon background: dark #101010 matching desktop client -->
+    <color name="ic_launcher_background">#101010</color>
     <!-- Fixed launcher-alias backgrounds: dark alias always #101010, light alias
          always #ffffff, independent of the system night mode. -->
     <color name="ic_launcher_background_dark">#101010</color>
