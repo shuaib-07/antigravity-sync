@@ -9,7 +9,7 @@
   [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://android.com)
   [![ARM64](https://img.shields.io/badge/ARM64-v8.0--A%2B-1A73E8?style=for-the-badge&logo=arm&logoColor=white)](https://arm.com)
   [![Rust Companion](https://img.shields.io/badge/Rust-Desktop_Sync-000000?style=for-the-badge&logo=rust&logoColor=white)](companion-rs/)
-  [![Version](https://img.shields.io/badge/Version-3.0.4-6750A4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/shuaib-07/antigravity-sync/releases)
+  [![Version](https://img.shields.io/badge/Version-3.0.5-6750A4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/shuaib-07/antigravity-sync/releases)
   [![Core](https://img.shields.io/badge/Core-2.36.0-4285F4?style=for-the-badge&logo=google&logoColor=white)](modules/core/spec/version.env)
   [![License](https://img.shields.io/badge/License-Apache_2.0-E65100?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
@@ -52,18 +52,35 @@ No PRoot, chroot, or virtualization overhead. On-device sessions run bare-metal 
 
 ---
 
-### App Previews
+### App Previews & Cross-Device Sync
+
+<div align="center">
+  <h4>Desktop Companion & Live PC Discovery</h4>
+  <p>
+    <a href="docs/assets/Screenshots/desktop_companion.png"><img src="docs/assets/Screenshots/desktop_companion.png" width="370" alt="Antigravity Sync Desktop Companion" title="Desktop Companion (v3.0.4+)" style="border-radius: 12px; margin-right: 12px;" /></a>
+    <a href="docs/assets/Screenshots/mobile_remote_pc_sidebar.png"><img src="docs/assets/Screenshots/mobile_remote_pc_sidebar.png" width="220" alt="Remote PC IDE Hubs in Mobile Sidebar" title="Mobile Remote PC Sidebar" style="border-radius: 12px;" /></a>
+  </p>
+  <sub>Native Rust egui Desktop Companion (with Windows & Tailscale Startup Toggles & DNS Safeguards) &bull; Live Antigravity, Antigravity IDE &amp; VS Code Discovery</sub>
+</div>
+
+<br/>
 
 <p align="center">
-  <a href="docs/assets/preview_1.png"><img src="docs/assets/preview_1.png" width="165" alt="Voice Mode" title="Voice Mode" /></a>
-  <a href="docs/assets/preview_2.png"><img src="docs/assets/preview_2.png" width="165" alt="MCP Server Diagnostics" title="MCP Diagnostics" /></a>
-  <a href="docs/assets/preview_3.png"><img src="docs/assets/preview_3.png" width="165" alt="Settings & Permissions" title="Settings & Permissions" /></a>
-  <a href="docs/assets/preview_4.png"><img src="docs/assets/preview_4.png" width="165" alt="Swarm Mention Graph" title="Swarm Graph" /></a>
-  <a href="docs/assets/preview_5.png"><img src="docs/assets/preview_5.png" width="165" alt="Swarm Hive View" title="Swarm Hive" /></a>
+  <a href="docs/assets/Screenshots/mobile_remote_pc_sidebar.png"><img src="docs/assets/Screenshots/mobile_remote_pc_sidebar.png" width="165" alt="Remote PC Hubs" title="Remote PC Hubs" /></a>
+  <a href="docs/assets/Screenshots/mobile_live_chat_mirror.png"><img src="docs/assets/Screenshots/mobile_live_chat_mirror.png" width="165" alt="Live Chat Session Mirror" title="Live Chat Session Mirror" /></a>
+  <a href="docs/assets/Screenshots/mobile_remote_pc_pairing.png"><img src="docs/assets/Screenshots/mobile_remote_pc_pairing.png" width="165" alt="LAN + Tailscale Pairing" title="LAN + Tailscale Pairing" /></a>
+  <a href="docs/assets/Screenshots/mobile_tailscale_guide.png"><img src="docs/assets/Screenshots/mobile_tailscale_guide.png" width="165" alt="Tailscale Setup Guide" title="Tailscale Setup Guide" /></a>
 </p>
 
 <p align="center">
-  <sub>Voice Mode &bull; MCP Diagnostics &bull; Settings &amp; Permissions &bull; Swarm Graph &bull; Swarm Hive</sub>
+  <a href="docs/assets/Screenshots/mobile_tailscale_safeguards.png"><img src="docs/assets/Screenshots/mobile_tailscale_safeguards.png" width="165" alt="Connection Safeguards" title="Connection Safeguards" /></a>
+  <a href="docs/assets/Screenshots/mobile_settings_permissions.png"><img src="docs/assets/Screenshots/mobile_settings_permissions.png" width="165" alt="General Settings & Permissions" title="General Settings & Permissions" /></a>
+  <a href="docs/assets/Screenshots/mobile_swarm_hive.png"><img src="docs/assets/Screenshots/mobile_swarm_hive.png" width="165" alt="Swarm Hive View" title="Swarm Hive View" /></a>
+  <a href="docs/assets/Screenshots/mobile_swarm_graph.png"><img src="docs/assets/Screenshots/mobile_swarm_graph.png" width="165" alt="Swarm Mention Graph" title="Swarm Mention Graph" /></a>
+</p>
+
+<p align="center">
+  <sub>Remote PC Hubs &bull; Live Chat Mirror &bull; LAN/Tailscale Auto-Switch &bull; Tailscale Guide &bull; Safeguards &bull; Settings &bull; Swarm Hive &bull; Swarm Graph</sub>
 </p>
 
 ---

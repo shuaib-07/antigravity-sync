@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 import android.view.Window;
@@ -54,9 +55,12 @@ public class MainActivity extends Activity
     private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_MEDIA_PERMISSIONS = 1003;
+    private static final int REQUEST_APP_PERMISSIONS = 1004;
+    private static final String PERMISSION_POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
     private static final long SPLASH_TIMEOUT_MS = 60000;
     private static final long POLL_STARTUP_INTERVAL_MS = 50;
     private static final long NETWORK_NOTIFY_DEBOUNCE_MS = 800;
+    private static final long HOST_RESUME_FALLBACK_DELAY_MS = 180;
 
     public static volatile MainActivity activeActivity;
     private static volatile boolean sInForeground = false;
@@ -82,6 +86,13 @@ public class MainActivity extends Activity
     private boolean activityResumed = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
+    private long backgroundedAtMs = 0L;
+    private boolean wasStopped = false;
+    private boolean pendingHostResume = false;
+    private long pendingResumeBackgroundMs = 0L;
+    private boolean pendingResumeWasStopped = false;
+    private String pendingNotificationConversationId = null;
+    private boolean notificationPermissionPrompted = false;
     private long lastSyncedTokenMtime = -1L;
     private String lastAppliedTheme = null;
     private boolean destroying = false;
@@ -89,6 +100,31 @@ public class MainActivity extends Activity
     private volatile String pendingSyncConvId;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable dispatchPendingHostResume = new Runnable() {
+        @Override
+        public void run() {
+            flushPendingHostResume();
+        }
+    };
+
+    private void flushPendingHostResume() {
+        if (!pendingHostResume) {
+            return;
+        }
+        pendingHostResume = false;
+        backgroundedAtMs = 0L;
+        wasStopped = false;
+        handler.removeCallbacks(dispatchPendingHostResume);
+        if (!activityResumed || !appLoaded || webViewHost == null) {
+            return;
+        }
+        WebView wv = webViewHost.getWebView();
+        if (wv == null) {
+            return;
+        }
+        AppLifecycle.notifyHostResume(wv, pendingResumeBackgroundMs, pendingResumeWasStopped);
+    }
 
     private final Runnable splashWatchdog = new Runnable() {
         @Override
@@ -225,6 +261,8 @@ public class MainActivity extends Activity
         captureSyncIntent(getIntent());
         CoreRuntimeState.setStateListener(coreStateCallback);
         com.agy.ui.download.FileDownloader.pruneStalePendingBlobsAsync(this);
+        com.agy.gateway.handlers.NotificationHandler.ensureChannels(this);
+        captureNotificationIntent(getIntent());
         requestAppPermissions();
 
         startCoreService();
@@ -288,10 +326,17 @@ public class MainActivity extends Activity
         handler.post(new Runnable() {
             @Override
             public void run() {
-                if (destroying || isFinishing()) {
+                if (destroying || isFinishing()
+                        || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
                     return;
                 }
                 Log.w(TAG, "Recreating WebView after renderer termination (didCrash=" + didCrash + ")");
+                com.agy.core.WakeLockHolder.getShared().setTagHeld(MainActivity.this, "js_agent_turn", false);
+                pendingHostResume = false;
+                backgroundedAtMs = 0L;
+                wasStopped = false;
+                handler.removeCallbacks(dispatchPendingHostResume);
+                handler.removeCallbacks(notifyWebViewNetworkOnline);
                 handler.removeCallbacks(splashWatchdog);
                 if (webViewHost != null) {
                     WebView old = webViewHost.getWebView();
@@ -337,6 +382,7 @@ public class MainActivity extends Activity
     public void dismissSplash() {
         Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
         splash.dismiss();
+        flushPendingNotificationConversation();
         UpdateChecker.checkOnLaunch(this);
     }
 
@@ -367,12 +413,16 @@ public class MainActivity extends Activity
         destroying = true;
         activityResumed = false;
         sInForeground = false;
+        pendingHostResume = false;
         CoreRuntimeState.setStateListener(null);
         if (activeActivity == this) {
             activeActivity = null;
         }
+        handler.removeCallbacks(dispatchPendingHostResume);
         handler.removeCallbacks(notifyWebViewNetworkOnline);
         handler.removeCallbacks(splashWatchdog);
+        com.agy.core.WakeLockHolder.getShared().setTagHeld(this, "ui_foreground", false);
+        com.agy.core.WakeLockHolder.getShared().setTagHeld(this, "js_agent_turn", false);
         if (splash != null) {
             splash.destroy();
         }
@@ -407,6 +457,7 @@ public class MainActivity extends Activity
         super.onNewIntent(intent);
         setIntent(intent);
         captureSyncIntent(intent);
+        captureNotificationIntent(intent);
         if (oauthManager != null) {
             oauthManager.handleDeepLink(this, intent, null);
         }
@@ -474,6 +525,66 @@ public class MainActivity extends Activity
         }
     }
 
+    private void captureNotificationIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String convId = intent.getStringExtra(
+                com.agy.gateway.handlers.NotificationHandler.EXTRA_CONVERSATION_ID);
+        if (convId != null && !convId.trim().isEmpty()) {
+            pendingNotificationConversationId = convId.trim();
+            intent.removeExtra(com.agy.gateway.handlers.NotificationHandler.EXTRA_CONVERSATION_ID);
+            flushPendingNotificationConversation();
+        }
+    }
+
+    private void flushPendingNotificationConversation() {
+        if (pendingNotificationConversationId == null || !appLoaded || webViewHost == null) {
+            return;
+        }
+        final WebView wv = webViewHost.getWebView();
+        if (wv == null) {
+            return;
+        }
+        final String convId = pendingNotificationConversationId;
+        pendingNotificationConversationId = null;
+        wv.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String js = "(function(id){ try { "
+                            + "if (typeof window.__agOpenNotificationConversation === 'function') { "
+                            + "window.__agOpenNotificationConversation(id); "
+                            + "} else { "
+                            + "window.__AG_PENDING_NOTIFICATION_CONV_ID__ = id; "
+                            + "} } catch(e){} })(" + org.json.JSONObject.quote(convId) + ");";
+                    wv.evaluateJavascript(js, null);
+                } catch (Exception e) {
+                    Log.w(TAG, "failed to dispatch notification conversationId", e);
+                }
+            }
+        });
+    }
+
+    private void notifyWebViewForegroundState(boolean inForeground) {
+        if (webViewHost == null) {
+            return;
+        }
+        final WebView wv = webViewHost.getWebView();
+        if (wv == null) {
+            return;
+        }
+        try {
+            wv.evaluateJavascript(
+                    "(function(){ try { window.__AG_HOST_IN_FOREGROUND__="
+                            + (inForeground ? "true" : "false")
+                            + "; } catch(e){} })();",
+                    null);
+        } catch (Exception ignored) {
+>>>>>>> upstream/main
+        }
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -484,7 +595,16 @@ public class MainActivity extends Activity
     protected void onPause() {
         activityResumed = false;
         sInForeground = false;
+        pendingHostResume = false;
         handler.removeCallbacks(pollServer);
+        handler.removeCallbacks(dispatchPendingHostResume);
+        if (appLoaded && backgroundedAtMs == 0L) {
+            backgroundedAtMs = SystemClock.elapsedRealtime();
+        }
+        com.agy.core.WakeLockHolder.getShared().setTagHeld(this, "ui_foreground", false);
+        com.agy.core.WakeLockHolder.getShared().renewLease(
+                this, com.agy.core.WakeLockHolder.PAUSE_GRACE_LEASE_MS);
+        notifyWebViewForegroundState(false);
         if (webViewHost != null) {
             AppLifecycle.pause(webViewHost.getWebView());
         }
@@ -494,6 +614,13 @@ public class MainActivity extends Activity
     @Override
     protected void onStop() {
         sInForeground = false;
+        notifyWebViewForegroundState(false);
+        if (appLoaded) {
+            wasStopped = true;
+            if (backgroundedAtMs == 0L) {
+                backgroundedAtMs = SystemClock.elapsedRealtime();
+            }
+        }
         super.onStop();
     }
 
@@ -503,9 +630,24 @@ public class MainActivity extends Activity
         activityResumed = true;
         sInForeground = true;
         activeActivity = this;
+        com.agy.core.WakeLockHolder.getShared().setTagHeld(this, "ui_foreground", true);
+        notifyWebViewForegroundState(true);
         if (webViewHost != null) {
             AppLifecycle.resume(webViewHost.getWebView());
         }
+        if (appLoaded && backgroundedAtMs > 0L) {
+            long elapsedMs = Math.max(0L, SystemClock.elapsedRealtime() - backgroundedAtMs);
+            boolean stopped = wasStopped;
+            backgroundedAtMs = 0L;
+            wasStopped = false;
+            pendingResumeBackgroundMs = elapsedMs;
+            pendingResumeWasStopped = stopped;
+            pendingHostResume = true;
+            handler.removeCallbacks(dispatchPendingHostResume);
+            handler.postDelayed(dispatchPendingHostResume, HOST_RESUME_FALLBACK_DELAY_MS);
+        }
+        flushPendingNotificationConversation();
+        maybeRequestPostNotifications();
         refreshTheme();
         if (OAuthTokenStore.hasToken(this)) {
             java.io.File tokenFile = OAuthTokenStore.tokenFile(this);
@@ -530,6 +672,15 @@ public class MainActivity extends Activity
         }
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && activityResumed && pendingHostResume) {
+            handler.removeCallbacks(dispatchPendingHostResume);
+            handler.post(dispatchPendingHostResume);
+        }
+    }
+
     private void refreshTheme() {
         String resolved = themeManager != null ? themeManager.getTheme() : "light";
         if (resolved.equals(lastAppliedTheme)) {
@@ -545,9 +696,8 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
-            super.onBackPressed();
-        }
+        WebView wv = webViewHost != null ? webViewHost.getWebView() : null;
+        BackNavigator.handle(this, wv, () -> MainActivity.super.onBackPressed());
     }
 
     private void requestAppPermissions() {
@@ -558,9 +708,25 @@ public class MainActivity extends Activity
                     != PackageManager.PERMISSION_GRANTED) {
                 needed.add(android.Manifest.permission.RECORD_AUDIO);
             }
-            if (!needed.isEmpty()) {
-                requestPermissions(needed.toArray(new String[0]), REQUEST_MEDIA_PERMISSIONS);
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(PERMISSION_POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                needed.add(PERMISSION_POST_NOTIFICATIONS);
+                notificationPermissionPrompted = true;
             }
+            if (!needed.isEmpty()) {
+                requestPermissions(needed.toArray(new String[0]), REQUEST_APP_PERMISSIONS);
+            }
+        }
+    }
+
+    private void maybeRequestPostNotifications() {
+        if (notificationPermissionPrompted || Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        if (checkSelfPermission(PERMISSION_POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionPrompted = true;
+            requestPermissions(new String[]{PERMISSION_POST_NOTIFICATIONS}, REQUEST_APP_PERMISSIONS);
         }
     }
 

@@ -66,8 +66,17 @@ src/patches/clipboard_image_paste/install.js
 bundle iife patches/remote_sync.js
 src/patches/remote_sync/panel.js
 
+bundle iife patches/back_navigation.js
+src/patches/back_navigation/install.js
+
+bundle iife patches/github_device_auth.js
+src/patches/github_device_auth/install.js
+
 bundle iife patches/account_switcher.js
 src/patches/account_switcher/install.js
+
+bundle iife patches/project_delete_folder.js
+src/patches/project_delete_folder/install.js
 
 bundle iife patches/about_updates.js
 src/patches/about_updates/panel.js

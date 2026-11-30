@@ -55,8 +55,8 @@ public final class CoreServerService extends Service {
         CoreRuntimeState.serverUrl = null;
 
         ForegroundNotification.start(this);
-        wakeLock = new WakeLockHolder();
-        wakeLock.acquire(this);
+        wakeLock = WakeLockHolder.getShared();
+        wakeLock.setServiceActive(this, true);
 
         openUrlWatcher = new OpenUrlWatcher(this);
         openUrlWatcher.start();
@@ -71,7 +71,6 @@ public final class CoreServerService extends Service {
         remoteSyncManager.startAll();
 
         startBackgroundDaemon();
-        com.agy.shell.RootResilience.applyProtectionAsync(this, null, 3000L);
     }
 
     private void startBackgroundDaemon() {

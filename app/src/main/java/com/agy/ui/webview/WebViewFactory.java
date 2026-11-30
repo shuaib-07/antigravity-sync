@@ -2,6 +2,7 @@ package com.agy.ui.webview;
 
 import android.content.Context;
 import android.os.Build;
+import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.WebView;
@@ -12,6 +13,8 @@ import com.agy.theme.ThemeManager;
 
 /** Creates and hardware-configures the host WebView. */
 public final class WebViewFactory {
+
+    private static final String TAG = "WebViewHost";
 
     private WebViewFactory() {
     }
@@ -32,11 +35,12 @@ public final class WebViewFactory {
         view.setVerticalScrollBarEnabled(false);
         view.setHorizontalScrollBarEnabled(false);
         view.addJavascriptInterface(bridge, "Android");
-        // Android WebView needs an explicit focus grant for the soft keyboard to show.
+        // Android WebView needs an explicit focus grant for the soft keyboard to show,
+        // but skip redundant focus traversal when the WebView already owns focus.
         view.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
-                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN && !v.hasFocus()) {
                     ((WebView) v).requestFocus(View.FOCUS_DOWN);
                 }
                 return false;
@@ -47,8 +51,12 @@ public final class WebViewFactory {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
-                view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true);
-            } catch (Throwable ignored) {
+                // Keep the WebView renderer at IMPORTANT priority even when the
+                // activity is backgrounded, matching CoreServerService's foreground
+                // lifetime so Android/OEMs do not freeze or kill active streams.
+                view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+            } catch (Throwable t) {
+                Log.w(TAG, "setRendererPriorityPolicy failed", t);
             }
         }
 
