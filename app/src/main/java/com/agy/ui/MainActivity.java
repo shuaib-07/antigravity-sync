@@ -581,7 +581,6 @@ public class MainActivity extends Activity
                             + "; } catch(e){} })();",
                     null);
         } catch (Exception ignored) {
->>>>>>> upstream/main
         }
     }
 

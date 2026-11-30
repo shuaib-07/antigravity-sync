@@ -478,7 +478,6 @@ public final class AndroidBridge {
             }
         });
     }
-    }
 
     /** Returns sanitized saved account summaries for the top-level UI document. */
     @JavascriptInterface

@@ -85,7 +85,6 @@ public final class NotificationHandler {
     public static final String EXTRA_SYNC_CONV_ID = "agy_sync_conv_id";
 
     private static PendingIntent createLaunchPendingIntent(Context ctx, int requestCode) {
-    private static PendingIntent createLaunchPendingIntent(Context ctx, int requestCode) {
         return createLaunchPendingIntent(ctx, requestCode, null, null, null);
     }
 
