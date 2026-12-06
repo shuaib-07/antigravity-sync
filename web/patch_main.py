@@ -186,6 +186,12 @@ def inject_desktop_mode(content):
         f"var onDesktopToggle=(0,{react_id}.useCallback)(v=>{{"
         "setIsDesktop(v);try{localStorage.setItem('ag_desktop_mode',String(v));"
         "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(window.__AG_NATIVE_BRIDGE_TOKEN__||'',v)}catch(_){}},[]);"
+        f"var [textZoom,setTextZoom]=(0,{react_id}.useState)(()=>{{"
+        "try{if(window.Android&&typeof window.Android.getTextZoom==='function')return window.Android.getTextZoom();"
+        "var s=localStorage.getItem('ag_text_zoom');return s===null?100:Number(s)||100}catch(_){return 100}});"
+        f"var onTextZoomChange=(0,{react_id}.useCallback)(e=>{{"
+        "var v=Number(e&&e.target?e.target.value:e)||100;setTextZoom(v);try{localStorage.setItem('ag_text_zoom',String(v));"
+        "if(window.Android&&typeof window.Android.setTextZoom==='function')window.Android.setTextZoom(window.__AG_NATIVE_BRIDGE_TOKEN__||'',v)}catch(_){}},[]);"
     )
 
     # Detect switch and setting item components
@@ -212,6 +218,10 @@ def inject_desktop_mode(content):
         orig_theme
         + f',{react_id}.createElement({item_comp},{{label:"Desktop Mode",description:"Use desktop viewport and user agent for the workspace",'
         + f'rightElement:{react_id}.createElement({switch_comp},{{checked:isDesktop,onCheckedChange:onDesktopToggle}})}})'
+        + f',{react_id}.createElement({item_comp},{{label:"Interface Scale",description:"Adjust text and UI zoom level ("+textZoom+"%)",'
+        + f'rightElement:{react_id}.createElement("div",{{style:{{display:"flex",alignItems:"center",gap:"8px"}}}},'
+        + f'{react_id}.createElement("input",{{type:"range",min:50,max:200,step:5,value:textZoom,onChange:onTextZoomChange,style:{{width:"110px",accentColor:"var(--vscode-focusBorder, #3b82f6)"}}}}),'
+        + f'{react_id}.createElement("span",{{style:{{minWidth:"38px",textAlign:"right",fontSize:"12px",opacity:0.8}}}},textZoom+"%"))}})'
     )
 
     if hook_match:
@@ -306,7 +316,7 @@ def inject_account_switcher(content):
     ou_comp = lu_m.group(5)
 
     bi_m = re.search(
-        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\{{variant:"secondary",size:"sm","data-testid":"g1-referral-invite-button"',
+        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{variant:"secondary",\s*size:"sm",\s*"data-testid":"g1-referral-invite-button"',
         gob_win,
         re.DOTALL,
     )
@@ -320,8 +330,8 @@ def inject_account_switcher(content):
         print("[web-patch] account switcher: settings-nav-item-Account not found", file=sys.stderr)
         return content, False
     dgb_m = re.search(
-        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\{{src:',
-        content[nav_idx:min(len(content), nav_idx + 400)],
+        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{src:',
+        content[nav_idx:min(len(content), nav_idx + 600)],
         re.DOTALL,
     )
     if not dgb_m:
@@ -334,7 +344,7 @@ def inject_account_switcher(content):
         print("[web-patch] account switcher: arrow_back icon not found", file=sys.stderr)
         return content, False
     ew_m = re.search(
-        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\{{name:"arrow_back"',
+        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{name:"arrow_back"',
         content[max(0, ew_idx - 80):min(len(content), ew_idx + 40)],
         re.DOTALL,
     )
@@ -348,8 +358,8 @@ def inject_account_switcher(content):
         print("[web-patch] account switcher: confirm-delete-all-user-data not found", file=sys.stderr)
         return content, False
     ee_m = re.search(
-        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\{{size:16\}}',
-        content[ee_idx:min(len(content), ee_idx + 300)],
+        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{size:16\}}',
+        content[ee_idx:min(len(content), ee_idx + 400)],
         re.DOTALL,
     )
     if not ee_m:
@@ -357,7 +367,7 @@ def inject_account_switcher(content):
         return content, False
     ee_comp = ee_m.group(1)
 
-    # Locate cl (useStore) and K_b (refreshUserStatus hook)
+    # Locate store hook/context and K_b (refreshUserStatus hook)
     kb_idx = content.find('[UserStatusSync] Failed to fetch user status:')
     if kb_idx == -1:
         print("[web-patch] account switcher: UserStatusSync anchor not found", file=sys.stderr)
@@ -368,11 +378,20 @@ def inject_account_switcher(content):
         kb_win,
         re.DOTALL,
     )
-    if not kb_m:
-        print("[web-patch] account switcher: K_b / cl hook pattern not matched", file=sys.stderr)
-        return content, False
-    kb_fn = kb_m.group(1)
-    cl_fn = kb_m.group(2)
+    if kb_m:
+        kb_fn = kb_m.group(1)
+        store_expr = f"{kb_m.group(2)}()"
+    else:
+        kb_ctx_m = re.search(
+            rf'function\s+([A-Za-z0-9_$]+)\(\)\{{var\s+[A-Za-z0-9_$]+=\(0,{re.escape(react_id)}\.useContext\)\(([A-Za-z0-9_$]+)\)\?\.store,[A-Za-z0-9_$]+=\(0,{re.escape(react_id)}\.useContext\)',
+            kb_win,
+            re.DOTALL,
+        )
+        if not kb_ctx_m:
+            print("[web-patch] account switcher: K_b / cl hook pattern not matched", file=sys.stderr)
+            return content, False
+        kb_fn = kb_ctx_m.group(1)
+        store_expr = f"(0,{react_id}.useContext)({kb_ctx_m.group(2)})?.store"
 
     # 2. Auto-capture hook inside I_b when getUserStatus succeeds
     ib_win = content[max(0, kb_idx - 800):kb_idx]
@@ -399,7 +418,7 @@ def inject_account_switcher(content):
     gob_header_str = gob_m.group(0)
     gob_anchor_prefix = f"var {auth_svc_var}={sd_fn}().core.authService"
     gob_hooks = (
-        f"var _agStore={cl_fn}(),_agRefreshStatus={kb_fn}(),"
+        f"var _agStore={store_expr},_agRefreshStatus={kb_fn}(),"
         f"_agAuthState={el_fn}({xk_sel}),_agRc={nj_fn}().get(\"isRemoteControl\")??!1;"
     )
     if gob_anchor_prefix not in gob_header_str:
@@ -422,7 +441,7 @@ def inject_account_switcher(content):
         f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
         f"BI:{bi_comp},Dgb:{dgb_comp},Ew:{ew_comp},eE:{ee_comp},"
         f"userStatus:{user_status_var},authState:_agAuthState,authService:{auth_svc_var},"
-        f"refreshUserStatus:_agRefreshStatus,getStoreState:()=>_agStore.getState(),"
+        f"refreshUserStatus:_agRefreshStatus,getStoreState:()=>_agStore?.getState(),"
         f"closeSettings:{close_settings_var},isRemoteControl:_agRc}}):null)"
     )
     content = content.replace(
@@ -470,13 +489,13 @@ def inject_account_switcher(content):
     ag_screen_comp = (
         f"function AgAccountsScreen(){{"
         f"var _u={el_fn}({sb_sel}),_au={el_fn}({xk_sel}),_as={sd_fn}().core.authService,"
-        f"_rf={kb_fn}(),_st={cl_fn}(),_cs={close_settings_expr},"
+        f"_rf={kb_fn}(),_st={store_expr},_cs={close_settings_expr},"
         f"_rc={nj_fn}().get(\"isRemoteControl\")??!1;"
         f"return window.__agAccountSwitcher?window.__agAccountSwitcher.renderScreen({{"
         f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
         f"BI:{bi_comp},Dgb:{dgb_comp},Ew:{ew_comp},eE:{ee_comp},"
         f"userStatus:_u,authState:_au,authService:_as,"
-        f"refreshUserStatus:_rf,getStoreState:()=>_st.getState(),"
+        f"refreshUserStatus:_rf,getStoreState:()=>_st?.getState(),"
         f"closeSettings:_cs,isRemoteControl:_rc}}):null}}"
     )
     ag_remote_comp = (

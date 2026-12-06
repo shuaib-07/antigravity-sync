@@ -4,7 +4,7 @@
   <Package
     Name="Antigravity Sync"
     Manufacturer="Antigravity"
-    Version="3.0.6"
+    Version="3.0.7"
     UpgradeCode="a8c3f1d2-4e7b-4f9a-9c12-7e8a5b3d1001">
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Antigravity Sync is already installed." />
     <MediaTemplate EmbedCab="yes" />

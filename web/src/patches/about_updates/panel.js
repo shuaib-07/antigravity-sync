@@ -4,13 +4,13 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '3.0.6',
+    version: '3.0.7',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Upstream Antigravity Core 2.37.0: Upgraded language_server (2.37.0-6712985268387840) and latest embedded web UI assets.',
-      'Auto-Updater & Runtime Improvements: Updated core/web pipeline and runner auto-update checks.',
-      'Preserved Antigravity Sync Core: Dual LAN + Tailscale auto-switching, matching dark launcher icon, and zero-flicker in-app updater.',
-      'Desktop Companion: Windows & Tailscale startup toggles, 1-click DNS safeguards, animated radar badge, and paired device management.'
+      'Upstream Antigravity Core 2.38.0: Upgraded language_server (2.38.0-6251994718011392) and latest embedded web UI assets.',
+      'Interface Scale Slider: Added WebView text zoom / Interface Scale slider in Appearance settings.',
+      'Enhanced CPU SIGILL & Signal Emulation: Updated sigill_handler and sigprocmask binary patches for Core 2.38.0.',
+      'Preserved Antigravity Sync Core: Dual LAN + Tailscale auto-switching, matching dark launcher icon, and zero-flicker in-app updater.'
     ]
   };
 
