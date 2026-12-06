@@ -228,6 +228,92 @@ fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     )
 }
 
+fn parse_version_parts(v: &str) -> Vec<u64> {
+    v.trim()
+        .trim_start_matches(['v', 'V'])
+        .split('.')
+        .map(|s| s.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect()
+}
+
+fn is_newer_version(latest: &str, current: &str) -> bool {
+    let a = parse_version_parts(latest);
+    let b = parse_version_parts(current);
+    let len = a.len().max(b.len());
+    for i in 0..len {
+        let va = *a.get(i).unwrap_or(&0);
+        let vb = *b.get(i).unwrap_or(&0);
+        if va != vb {
+            return va > vb;
+        }
+    }
+    false
+}
+
+fn spawn_update_check(
+    rt_handle: &tokio::runtime::Handle,
+    client: reqwest::Client,
+    info_arc: std::sync::Arc<std::sync::Mutex<(String, Option<String>)>>,
+    silent_if_error: bool,
+) {
+    if !silent_if_error {
+        if let Ok(mut g) = info_arc.lock() {
+            *g = ("Checking GitHub Releases...".to_string(), None);
+        }
+    }
+    rt_handle.spawn(async move {
+        let res = client
+            .get("https://api.github.com/repos/shuaib-07/antigravity-sync/releases/latest")
+            .header("User-Agent", "AntigravitySync-Desktop")
+            .send()
+            .await;
+        let current = env!("CARGO_PKG_VERSION");
+        let next = match res {
+            Ok(resp) if resp.status().is_success() => {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    let tag = json.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let msi = json.get("assets").and_then(|v| v.as_array()).and_then(|arr| {
+                        arr.iter().find_map(|a| {
+                            let name = a.get("name")?.as_str()?;
+                            if name.to_lowercase().ends_with(".msi") {
+                                a.get("browser_download_url")?.as_str().map(|s| s.to_string())
+                            } else {
+                                None
+                            }
+                        })
+                    });
+                    if tag.is_empty() {
+                        ("No releases published on GitHub yet.".to_string(), None)
+                    } else if is_newer_version(&tag, current) {
+                        (format!("Update available: {} (current v{})", tag, current), msi)
+                    } else {
+                        (format!("Up to date (v{})", current), None)
+                    }
+                } else {
+                    ("Failed to parse release info.".to_string(), None)
+                }
+            }
+            Ok(resp) => {
+                if silent_if_error {
+                    return;
+                }
+                (format!("GitHub HTTP {}", resp.status().as_u16()), None)
+            }
+            Err(e) => {
+                if silent_if_error {
+                    return;
+                }
+                (format!("Update check failed: {}", e), None)
+            }
+        };
+        if let Ok(mut g) = info_arc.lock() {
+            *g = next;
+        }
+    });
+}
+
 impl CompanionApp {
     pub fn new(ctx: egui::Context, state: AppState, rt_handle: tokio::runtime::Handle) -> Self {
         let menu = Menu::new();
@@ -285,6 +371,16 @@ impl CompanionApp {
         let initial_ts = detect_tailscale_ip()
             .map(|ip| format!("http://{}:{}", ip, state.port))
             .unwrap_or_default();
+        let update_info = std::sync::Arc::new(std::sync::Mutex::new((
+            String::from("Checking for updates..."),
+            None,
+        )));
+        spawn_update_check(
+            &rt_handle,
+            state.http_client.clone(),
+            update_info.clone(),
+            true,
+        );
         Self {
             state,
             rt_handle,
@@ -292,7 +388,7 @@ impl CompanionApp {
             autostart: is_autostart_enabled(),
             tailscale_autostart: is_tailscale_autostart_enabled(),
             safeguards_status: None,
-            update_info: std::sync::Arc::new(std::sync::Mutex::new((String::from("Check GitHub Releases for updates"), None))),
+            update_info,
             show_tailscale_guide: false,
             tailscale_url: initial_ts,
             cached_qr_uri: String::new(),
@@ -562,6 +658,10 @@ impl eframe::App for CompanionApp {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let hubs_label = format!("{} Active", self.cached_hubs.len());
                         live_badge(ui, &hubs_label, if self.cached_hubs.is_empty() { 0 } else { 1 }, true);
+                        let has_update = self.update_info.lock().map(|g| g.1.is_some()).unwrap_or(false);
+                        if has_update {
+                            badge(ui, "Update Available", 2);
+                        }
                         if secondary_button(ui, "↻ Reload").clicked() {
                             self.tailscale_url = detect_tailscale_ip()
                                 .map(|ip| format!("http://{}:{}", ip, self.state.port))
@@ -902,47 +1002,12 @@ impl eframe::App for CompanionApp {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             if secondary_button(ui, "Check Updates").clicked() {
-                                let info_arc = self.update_info.clone();
-                                let client = self.state.http_client.clone();
-                                if let Ok(mut g) = info_arc.lock() {
-                                    *g = ("Checking GitHub Releases...".to_string(), None);
-                                }
-                                self.rt_handle.spawn(async move {
-                                    let res = client
-                                        .get("https://api.github.com/repos/shuaib-07/antigravity-sync/releases/latest")
-                                        .header("User-Agent", "AntigravitySync-Desktop")
-                                        .send()
-                                        .await;
-                                    let next = match res {
-                                        Ok(resp) if resp.status().is_success() => {
-                                            if let Ok(json) = resp.json::<serde_json::Value>().await {
-                                                let tag = json.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                                                let msi = json.get("assets").and_then(|v| v.as_array()).and_then(|arr| {
-                                                    arr.iter().find_map(|a| {
-                                                        let name = a.get("name")?.as_str()?;
-                                                        if name.to_lowercase().ends_with(".msi") {
-                                                            a.get("browser_download_url")?.as_str().map(|s| s.to_string())
-                                                        } else {
-                                                            None
-                                                        }
-                                                    })
-                                                });
-                                                if tag.is_empty() {
-                                                    ("No releases published on GitHub yet.".to_string(), None)
-                                                } else {
-                                                    (format!("Latest release: {}", tag), msi)
-                                                }
-                                            } else {
-                                                ("Failed to parse release info.".to_string(), None)
-                                            }
-                                        }
-                                        Ok(resp) => (format!("GitHub HTTP {}", resp.status().as_u16()), None),
-                                        Err(e) => (format!("Update check failed: {}", e), None),
-                                    };
-                                    if let Ok(mut g) = info_arc.lock() {
-                                        *g = next;
-                                    }
-                                });
+                                spawn_update_check(
+                                    &self.rt_handle,
+                                    self.state.http_client.clone(),
+                                    self.update_info.clone(),
+                                    false,
+                                );
                             }
                             if let Some(dl_url) = upd_url {
                                 if primary_button(ui, "Install Update").clicked() {

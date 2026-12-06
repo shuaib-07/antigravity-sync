@@ -4,13 +4,13 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '3.0.7',
+    version: '3.0.8',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Upstream Antigravity Core 2.38.0: Upgraded language_server (2.38.0-6251994718011392) and latest embedded web UI assets.',
-      'Interface Scale Slider: Added WebView text zoom / Interface Scale slider in Appearance settings.',
-      'Enhanced CPU SIGILL & Signal Emulation: Updated sigill_handler and sigprocmask binary patches for Core 2.38.0.',
-      'Preserved Antigravity Sync Core: Dual LAN + Tailscale auto-switching, matching dark launcher icon, and zero-flicker in-app updater.'
+      'Minimizable Download Toast: Hiding an in-progress update shrinks it into a sleek top toast pill; tap it anytime to reopen or press X to dismiss.',
+      'Auto-Popup on Download Complete: The install modal automatically reappears as soon as the APK finishes downloading.',
+      'Desktop Auto-Update Check: Antigravity Sync Desktop now checks GitHub Releases automatically on launch and shows an Update Available badge.',
+      'Upstream Antigravity Core 2.38.0: Interface Scale slider, enhanced CPU SIGILL/sigprocmask patches, and dual LAN + Tailscale sync.'
     ]
   };
 
@@ -62,17 +62,109 @@
   }
 
   window.__agUpdateState = function (st) {
+    var prev = window.__agLastUpdateState || {};
     window.__agLastUpdateState = st || {};
-    // Only emit event to React UI if not downloading, or throttled, to avoid background rerenders
     emitUiEvent('agy:update-state');
-    if (st && st.status === 'available' && !window.__agUpdateSheetDismissed) {
+
+    if (st && st.status === 'downloading') {
+      if (prev.status !== 'downloading') {
+        window.__agReadyModalShown = false;
+        window.__agUpdateToastDismissed = false;
+      }
+      if (document.getElementById('agy-native-modal-root')) {
+        renderModalContent('update');
+      } else if (document.getElementById('agy-dl-toast')) {
+        updateDownloadToast(st);
+      } else if (!window.__agUpdateToastDismissed) {
+        showDownloadToast(st);
+      }
+    } else if (st && st.status === 'ready') {
+      removeDownloadToast();
+      if (!window.__agReadyModalShown) {
+        window.__agReadyModalShown = true;
+        openUpdateModal(st);
+      } else if (document.getElementById('agy-native-modal-root')) {
+        renderModalContent('update');
+      }
+    } else if (st && st.status === 'available' && !window.__agUpdateSheetDismissed) {
+      removeDownloadToast();
       openUpdateModal(st);
-    } else if (st && (st.status === 'downloading' || st.status === 'ready' || st.status === 'error')) {
+    } else if (st && st.status === 'error') {
+      removeDownloadToast();
       if (document.getElementById('agy-native-modal-root')) {
         renderModalContent('update');
       }
     }
   };
+
+  function removeDownloadToast() {
+    var t = document.getElementById('agy-dl-toast');
+    if (t) t.remove();
+  }
+
+  function showDownloadToast(st) {
+    if (window.__agUpdateToastDismissed) return;
+    var existing = document.getElementById('agy-dl-toast');
+    if (existing) {
+      updateDownloadToast(st);
+      return;
+    }
+    var pct = Math.max(0, Math.min(100, Number((st && st.progress) || 0)));
+    var tag = (st && st.latestTag) ? st.latestTag : 'update';
+    var toast = document.createElement('div');
+    toast.id = 'agy-dl-toast';
+    toast.style.cssText =
+      'position: fixed !important;' +
+      'top: max(12px, env(safe-area-inset-top, 12px)) !important;' +
+      'left: 50% !important; transform: translateX(-50%) !important;' +
+      'z-index: 2147483647 !important;' +
+      'display: flex !important; flex-direction: column !important;' +
+      'min-width: 210px !important; max-width: calc(100vw - 32px) !important;' +
+      'background: rgba(24, 24, 27, 0.94) !important; color: #f4f4f5 !important;' +
+      'border: 1px solid rgba(255, 255, 255, 0.14) !important; border-radius: 9999px !important;' +
+      'box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55) !important;' +
+      'backdrop-filter: blur(12px) !important; -webkit-backdrop-filter: blur(12px) !important;' +
+      'overflow: hidden !important; cursor: pointer !important;' +
+      'animation: agModalPop 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;';
+
+    toast.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px 7px 14px;">' +
+      '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+      '<span style="width:7px;height:7px;border-radius:9999px;background:#3b82f6;flex-shrink:0;"></span>' +
+      '<span id="agy-toast-label" style="font-size:12px;font-weight:500;color:#e4e4e7;white-space:nowrap;">Downloading ' + esc(tag) + ' · ' + pct + '%</span>' +
+      '</div>' +
+      '<button type="button" id="agy-toast-close" style="width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:9999px;font-size:11px;color:#a1a1aa;background:rgba(255,255,255,0.08);border:none;cursor:pointer;flex-shrink:0;">✕</button>' +
+      '</div>' +
+      '<div style="width:100%;height:2.5px;background:rgba(255,255,255,0.08);">' +
+      '<div id="agy-toast-bar" style="height:100%;width:' + pct + '%;background:#3b82f6;transition:width 0.2s linear;"></div>' +
+      '</div>';
+
+    toast.onclick = function (e) {
+      if (e.target && e.target.id === 'agy-toast-close') return;
+      removeDownloadToast();
+      openUpdateModal(window.__agLastUpdateState || readUpdateState());
+    };
+
+    document.body.appendChild(toast);
+    var closeBtn = document.getElementById('agy-toast-close');
+    if (closeBtn) {
+      closeBtn.onclick = function (e) {
+        e.stopPropagation();
+        window.__agUpdateToastDismissed = true;
+        removeDownloadToast();
+      };
+    }
+  }
+
+  function updateDownloadToast(st) {
+    var lbl = document.getElementById('agy-toast-label');
+    var bar = document.getElementById('agy-toast-bar');
+    if (!lbl || !bar) return;
+    var pct = Math.max(0, Math.min(100, Number((st && st.progress) || 0)));
+    var tag = (st && st.latestTag) ? st.latestTag : 'update';
+    lbl.textContent = 'Downloading ' + tag + ' · ' + pct + '%';
+    bar.style.width = pct + '%';
+  }
 
   var currentModalMode = null;
 
@@ -105,7 +197,13 @@
     var root = document.getElementById('agy-native-modal-root');
     if (root) root.remove();
     if (currentModalMode === 'update') {
-      window.__agUpdateSheetDismissed = true;
+      var st = window.__agLastUpdateState || readUpdateState();
+      if (st && st.status === 'downloading') {
+        window.__agUpdateToastDismissed = false;
+        showDownloadToast(st);
+      } else {
+        window.__agUpdateSheetDismissed = true;
+      }
     }
     if (currentModalMode === 'whatsnew') {
       try { localStorage.setItem('agy_whats_new_seen', WHATS_NEW.version); } catch (_) {}
@@ -274,6 +372,7 @@
   function openUpdateModal(st) {
     if (st) window.__agLastUpdateState = st;
     window.__agUpdateSheetDismissed = false;
+    removeDownloadToast();
     renderModalContent('update');
   }
 
