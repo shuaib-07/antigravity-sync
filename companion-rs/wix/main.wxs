@@ -4,11 +4,11 @@
   <Package
     Name="Antigravity Sync"
     Manufacturer="Antigravity"
-    Version="3.0.8"
+    Version="3.0.9"
     UpgradeCode="a8c3f1d2-4e7b-4f9a-9c12-7e8a5b3d1001">
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Antigravity Sync is already installed." />
     <MediaTemplate EmbedCab="yes" />
-    <util:CloseApplication Id="CloseAntigravitySync" Target="antigravity-sync.exe" CloseMessage="yes" EndSessionMessage="yes" RebootPrompt="no" />
+    <util:CloseApplication Id="CloseAntigravitySync" Target="antigravity-sync.exe" CloseMessage="yes" EndSessionMessage="yes" TerminateProcess="0" Timeout="2" RebootPrompt="no" />
 
     <Icon Id="AppIcon.ico" SourceFile="assets\app.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />

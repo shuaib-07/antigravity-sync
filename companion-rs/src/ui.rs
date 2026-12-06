@@ -1021,11 +1021,13 @@ impl eframe::App for CompanionApp {
                                             if let Ok(bytes) = resp.bytes().await {
                                                 let out = std::env::temp_dir().join("AntigravitySync-Update.msi");
                                                 if std::fs::write(&out, &bytes).is_ok() {
-                                                    let _ = std::process::Command::new("msiexec").arg("/i").arg(&out).spawn();
-                                                    if let Ok(mut g) = info_arc.lock() {
-                                                        *g = ("Installer launched.".to_string(), None);
+                                                    if std::process::Command::new("msiexec").arg("/i").arg(&out).spawn().is_ok() {
+                                                        if let Ok(mut g) = info_arc.lock() {
+                                                            *g = ("Installer launched — closing app for update...".to_string(), None);
+                                                        }
+                                                        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                                                        std::process::exit(0);
                                                     }
-                                                    return;
                                                 }
                                             }
                                         }
