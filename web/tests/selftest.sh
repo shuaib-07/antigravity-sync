@@ -157,6 +157,20 @@ async function run() {
   );
   assert.strictEqual(unaryResp.status, 200);
 
+  const mcpSubCtrl = new AbortController();
+  const mcpSubResp = await sandbox.fetch(
+    'https://127.0.0.1:45157/exa.language_server_pb.LanguageServerService/SubscribeToMcpServerStates',
+    { method: 'POST', signal: mcpSubCtrl.signal, body: '{}' }
+  );
+  const mcpSubRead = mcpSubResp.body.getReader().read();
+
+  const pluginSubCtrl = new AbortController();
+  const pluginSubResp = await sandbox.fetch(
+    'https://127.0.0.1:45157/exa.language_server_pb.LanguageServerService/SubscribeToPlugins',
+    { method: 'POST', signal: pluginSubCtrl.signal, body: '{}' }
+  );
+  assert.strictEqual(pluginSubResp.status, 200);
+
   // Advance clock past grace window (5s backgrounded).
   fakeNow += 5000;
 
@@ -184,8 +198,14 @@ async function run() {
   assert.strictEqual(fetchCalls[0].aborted, true, 'inner fetch controller for StreamAgentStateUpdates must abort');
   assert.strictEqual(fetchCalls[1].aborted, false, 'StreamAudioTranscription must not be aborted');
   assert.strictEqual(fetchCalls[2].aborted, false, 'unary SendUserCascadeMessage must not be aborted');
+  assert.strictEqual(fetchCalls[3].aborted, true, 'inner fetch controller for SubscribeToMcpServerStates must abort');
+  assert.strictEqual(fetchCalls[4].aborted, false, 'SubscribeToPlugins must not be aborted on resume');
+  let mcpSubErr = null;
+  try { await mcpSubRead; } catch (err) { mcpSubErr = err; }
+  assert(mcpSubErr && mcpSubErr.name === 'AbortError', 'SubscribeToMcpServerStates reader must reject on resume');
+  assert.strictEqual(mcpSubCtrl.signal.aborted, false, 'caller signal for SubscribeToMcpServerStates must stay unaborted');
   assert.strictEqual(recoverEvents.length, 1, 'should fire one agy:stream-recover event');
-  assert.strictEqual(recoverEvents[0].resetCount, 1, 'should report 1 reset stream');
+  assert.strictEqual(recoverEvents[0].resetCount, 2, 'should report 2 reset streams');
 }
 
 run().catch((err) => {
@@ -975,7 +995,7 @@ function createHarness(opts) {
       bridgeCalls.fetch.push({ url, init });
       return Promise.resolve({ ok: true, status: 200 });
     },
-    __AG_NATIVE_BRIDGE_TOKEN__: 'bridge-secret-tok',
+    __agCallNative__(m, ...args) { return androidBridge[m]('bridge-secret-tok', ...args); },
     Android: androidBridge,
     setTimeout(fn, ms) {
       const id = ++timerSeq;
@@ -1396,7 +1416,7 @@ const richCalls = [];
 const settingsCalls = [];
 const sandbox = {
   console,
-  __AG_NATIVE_BRIDGE_TOKEN__: 'notify-tok',
+  __agCallNative__(m, ...args) { return sandbox.Android[m]('notify-tok', ...args); },
   Android: {
     isInForeground: () => inForeground,
     notifyAgentEventRich: (tok, type, title, body, convId, notifId, silent) => {
@@ -1662,7 +1682,7 @@ assert.deepStrictEqual(settingsCalls, ['notify-tok'], 'openSystemPreferences mus
     clearTimeout: fakeClearTimeout,
     setInterval: fakeSetInterval,
     clearInterval: fakeClearInterval,
-    __AG_NATIVE_BRIDGE_TOKEN__: 'bg-tok',
+    __agCallNative__(m, ...args) { return bgSandbox.Android[m]('bg-tok', ...args); },
     __AG_HOST_IN_FOREGROUND__: false,
     Android: {
       isInForeground: () => bgFg,
@@ -1878,7 +1898,7 @@ const deleteCalls = [];
 const sandbox = {
   console,
   document: mockDocument,
-  __AG_NATIVE_BRIDGE_TOKEN__: 'tok-secret-123',
+  __agCallNative__(m, ...args) { return sandbox.Android[m]('tok-secret-123', ...args); },
   Android: {
     deleteProjectFolder(token, path) {
       deleteCalls.push({ token, path });
@@ -1972,6 +1992,443 @@ assert.strictEqual(deleteCalls[0].path, '/storage/emulated/0/Documents/MyApp');
 // Second click on same dialog is deduplicated.
 d2.deleteBtn.click();
 assert.strictEqual(deleteCalls.length, 1, 'duplicate confirm click must not trigger second native delete');
+EOF
+
+    # Behavioral test: Connect-RPC 5-byte envelope stream coalescer + deferred Prism highlighter.
+    node - "$TMP/web/generated/bridge.core.js" "$TMP/web/generated/patches/web_optimizations.js" <<'EOF'
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+
+const bridgeCode = fs.readFileSync(process.argv[2], 'utf8');
+const optCode = fs.readFileSync(process.argv[3], 'utf8');
+
+function encodeFrame(flags, payloadStr) {
+  const payload = Buffer.from(payloadStr, 'utf8');
+  const out = new Uint8Array(5 + payload.length);
+  out[0] = flags;
+  out[1] = (payload.length >>> 24) & 0xff;
+  out[2] = (payload.length >>> 16) & 0xff;
+  out[3] = (payload.length >>> 8) & 0xff;
+  out[4] = payload.length & 0xff;
+  out.set(payload, 5);
+  return out;
+}
+
+function decodeFrames(bytes) {
+  const frames = [];
+  let off = 0;
+  while (off + 5 <= bytes.length) {
+    const flags = bytes[off];
+    const len = ((bytes[off + 1] << 24) >>> 0) + (bytes[off + 2] << 16) + (bytes[off + 3] << 8) + bytes[off + 4];
+    frames.push({ flags, text: Buffer.from(bytes.slice(off + 5, off + 5 + len)).toString('utf8') });
+    off += 5 + len;
+  }
+  assert.strictEqual(off, bytes.length, 'decoded bytes must end exactly on envelope boundary');
+  return frames;
+}
+
+async function run() {
+  const f1 = encodeFrame(0, '{"delta":"hello"}');
+  const f2 = encodeFrame(0, '{"delta":"world"}');
+  const fEnd = encodeFrame(2, '{}');
+  // Split f1 header across first two chunks to test remainder reassembly.
+  const chunks = [
+    f1.slice(0, 3),
+    f1.slice(3),
+    f2,
+    fEnd
+  ];
+  let idx = 0;
+  function mockOrigFetch() {
+    const body = new ReadableStream({
+      pull(controller) {
+        if (idx < chunks.length) {
+          controller.enqueue(chunks[idx++]);
+        } else {
+          controller.close();
+        }
+      }
+    });
+    return Promise.resolve(new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'application/connect+json' }
+    }));
+  }
+
+  const injectedStyles = [];
+  const docListeners = new Map();
+  const mockDoc = {
+    readyState: 'complete',
+    visibilityState: 'visible',
+    head: { appendChild(el) { injectedStyles.push(el); } },
+    documentElement: { style: {}, appendChild(el) { injectedStyles.push(el); } },
+    body: { style: {} },
+    getElementById() { return null; },
+    querySelector(sel) {
+      if (sel.startsWith('style[')) return null;
+      return null;
+    },
+    createElement(tag) {
+      return {
+        tagName: tag.toUpperCase(),
+        attrs: {},
+        textContent: '',
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getAttribute(k) { return this.attrs[k] || null; }
+      };
+    },
+    addEventListener(t, fn) { docListeners.set(t, fn); },
+    removeEventListener() {}
+  };
+
+  const workerPosted = [];
+  function MockWorker() {}
+  MockWorker.prototype.postMessage = function (msg) {
+    workerPosted.push(msg);
+  };
+
+  const winListeners = new Map();
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    Date,
+    URL,
+    Headers,
+    Response,
+    Request,
+    ReadableStream,
+    Uint8Array,
+    ArrayBuffer,
+    AbortController,
+    DOMException,
+    Event,
+    CustomEvent,
+    Promise,
+    Map,
+    WeakMap,
+    Worker: MockWorker,
+    fetch: mockOrigFetch,
+    location: { origin: 'http://127.0.0.1:45157', href: 'http://127.0.0.1:45157/' },
+    document: mockDoc,
+    addEventListener(t, fn) {
+      if (!winListeners.has(t)) winListeners.set(t, []);
+      winListeners.get(t).push(fn);
+    },
+    removeEventListener() {},
+    dispatchEvent(ev) {
+      const fns = winListeners.get(ev.type) || [];
+      for (const fn of fns) fn(ev);
+      return true;
+    },
+    __AG_CORE_URL__: 'http://127.0.0.1:45157',
+    __AG_CSRF__: 'csrf-test'
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(bridgeCode, sandbox);
+  vm.runInContext(optCode, sandbox);
+
+  // 1. Verify CSS contains content-visibility rule for finalized turns only.
+  const gpuStyle = injectedStyles.find(s => s.attrs && s.attrs['data-agy'] === 'gpu-acceleration');
+  assert(gpuStyle && gpuStyle.textContent.includes('[data-agy-turn="final"]'), 'must include finalized turn rule');
+  assert(gpuStyle.textContent.includes('content-visibility: auto'), 'must enable content-visibility: auto');
+
+  // 2. Verify framing-safe Connect envelope coalescing preserves order & EndStreamResponse.
+  const resp = await sandbox.fetch('file://exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates', { method: 'POST' });
+  const reader = resp.body.getReader();
+  const outChunks = [];
+  for (;;) {
+    const r = await reader.read();
+    if (r.done) break;
+    outChunks.push(r.value);
+  }
+  const combined = Buffer.concat(outChunks.map(c => Buffer.from(c)));
+  const frames = decodeFrames(new Uint8Array(combined));
+  assert.strictEqual(frames.length, 3, 'all 3 frames must arrive intact');
+  assert.deepStrictEqual(frames, [
+    { flags: 0, text: '{"delta":"hello"}' },
+    { flags: 0, text: '{"delta":"world"}' },
+    { flags: 2, text: '{}' }
+  ]);
+  assert.strictEqual(sandbox.__AG_COALESCE_STATS__.framesIn, 3);
+  assert.strictEqual(sandbox.__AG_COALESCE_STATS__.batchesOut, 1, 'f1+f2+fEnd must coalesce into one ordered batch');
+  assert.strictEqual(sandbox.__AG_COALESCE_STATS__.controlFlushes, 1);
+
+  // 2b. Verify compressed data frames (flags === 0x01) also coalesce into batchesOut === 1.
+  const c1 = encodeFrame(1, 'comp-a');
+  const c2 = encodeFrame(1, 'comp-b');
+  const cEnd = encodeFrame(2, '{}');
+  const cChunks = [c1, c2, cEnd];
+  let cIdx = 0;
+  sandbox.__AG_COALESCE_STATS__.framesIn = 0;
+  sandbox.__AG_COALESCE_STATS__.batchesOut = 0;
+  sandbox.__AG_COALESCE_STATS__.controlFlushes = 0;
+  const origFetchSave = sandbox.fetch;
+  // Reset chunks array used by mockOrigFetch closure for a second streaming pass.
+  chunks.length = 0;
+  chunks.push(...cChunks);
+  idx = 0;
+  const cResp = await origFetchSave('file://exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates', { method: 'POST' });
+  const cReader = cResp.body.getReader();
+  const cOut = [];
+  for (;;) {
+    const r = await cReader.read();
+    if (r.done) break;
+    cOut.push(r.value);
+  }
+  const cDecoded = decodeFrames(new Uint8Array(Buffer.concat(cOut.map(c => Buffer.from(c)))));
+  assert.deepStrictEqual(cDecoded, [
+    { flags: 1, text: 'comp-a' },
+    { flags: 1, text: 'comp-b' },
+    { flags: 2, text: '{}' }
+  ]);
+  assert.strictEqual(sandbox.__AG_COALESCE_STATS__.framesIn, 3);
+  assert.strictEqual(sandbox.__AG_COALESCE_STATS__.batchesOut, 1, 'compressed 0x01 frames must coalesce into one batch');
+  assert.strictEqual(sandbox.__AG_COALESCE_STATS__.controlFlushes, 1);
+
+  // 3. Verify cache-safe Shiki Worker tokenize coalescing:
+  //    - Superseded request + cancel never hit worker during burst.
+  //    - Final block always flushes on agy:stream-idle (never stranded plain).
+  const w = new sandbox.Worker();
+  const bigCode = 'const x = 1;\n'.repeat(25);
+  sandbox.__AG_STREAM_ACTIVE_UNTIL__ = Date.now() + 5000;
+  w.postMessage({ type: 'tokenize', requestId: 1, content: bigCode, language: 'js' });
+  assert.strictEqual(workerPosted.length, 0, 'large tokenize must be delayed during active burst');
+  w.postMessage({ type: 'cancel', requestId: 1 });
+  assert.strictEqual(workerPosted.length, 0, 'superseded tokenize+cancel must drop cleanly');
+  assert.strictEqual(sandbox.__AG_STREAM_STATS__.droppedShikiRequests, 1);
+
+  w.postMessage({ type: 'tokenize', requestId: 2, content: bigCode + '// final', language: 'js' });
+  w.postMessage({ type: 'tokenize', requestId: 3, content: 'const a = 1;', language: 'js' });
+  assert.strictEqual(workerPosted.length, 1, 'small snippet must pass through immediately');
+  assert.strictEqual(workerPosted[0].requestId, 3);
+  sandbox.dispatchEvent(new CustomEvent('agy:stream-idle'));
+  assert.strictEqual(workerPosted.length, 2, 'final block must flush on agy:stream-idle');
+  assert.strictEqual(workerPosted[1].requestId, 2);
+  assert.strictEqual(sandbox.__AG_STREAM_STATS__.flushedShikiRequests, 1);
+}
+
+run().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+EOF
+
+    # Behavioral test: patches/mcp_auto_recovery.js refreshes errored non-interactive
+    # MCP servers with backoff, native coordination, timeout recovery, follow-up queueing,
+    # debounce option merging, PENDING preservation, and removed-server pruning.
+    node - "$TMP/web/generated/patches/mcp_auto_recovery.js" <<'EOF'
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+
+const code = fs.readFileSync(process.argv[2], 'utf8');
+
+function makeEventTarget() {
+  const listeners = new Map();
+  return {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    dispatchEvent(ev) {
+      const set = listeners.get(ev.type);
+      if (!set) return true;
+      for (const fn of [...set]) fn(ev);
+      return true;
+    }
+  };
+}
+
+function makeFakeTimers() {
+  let nextId = 1;
+  const tasks = new Map();
+  return {
+    setTimeout(fn, delay) {
+      const id = nextId++;
+      tasks.set(id, { fn, delay: delay || 0 });
+      return id;
+    },
+    clearTimeout(id) {
+      tasks.delete(id);
+    },
+    flushByDelay(maxDelay) {
+      const toRun = [];
+      for (const [id, entry] of tasks.entries()) {
+        if (entry.delay <= maxDelay) {
+          toRun.push([id, entry.fn]);
+        }
+      }
+      for (const [id, fn] of toRun) {
+        if (tasks.has(id)) {
+          tasks.delete(id);
+          fn();
+        }
+      }
+    },
+    flushAll() {
+      const toRun = [...tasks.entries()];
+      tasks.clear();
+      for (const [, entry] of toRun) entry.fn();
+    },
+    count() { return tasks.size; }
+  };
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
+async function run() {
+  let fakeNow = 500000;
+  const RealDate = Date;
+  function FakeDate(...args) {
+    return args.length ? new RealDate(...args) : new RealDate(fakeNow);
+  }
+  FakeDate.now = () => fakeNow;
+  FakeDate.UTC = RealDate.UTC;
+  FakeDate.parse = RealDate.parse;
+  FakeDate.prototype = RealDate.prototype;
+
+  const timers = makeFakeTimers();
+  const refreshCalls = [];
+  let hangNextStateFetch = false;
+  let resolveSlowState = null;
+  let currentStates = [
+    { spec: { serverName: 'github' }, status: 3, error: 'EOF' },
+    { spec: { serverName: 'openseo' }, status: 'MCP_SERVER_STATUS_READY' },
+    { spec: { serverName: 'oauth-srv' }, status: 3, authUrl: 'https://example.com', hasAuthToken: false },
+    { spec: { serverName: 'plugin-auth' }, status: 3, needsPluginSignIn: true }
+  ];
+
+  const winTarget = makeEventTarget();
+  const docTarget = makeEventTarget();
+  const sandbox = {
+    console,
+    Date: FakeDate,
+    AbortController,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    navigator: { onLine: true },
+    document: {
+      visibilityState: 'visible',
+      addEventListener: docTarget.addEventListener,
+      dispatchEvent: docTarget.dispatchEvent
+    },
+    addEventListener: winTarget.addEventListener,
+    dispatchEvent: winTarget.dispatchEvent,
+    fetch(url, opts) {
+      const u = String(url);
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      if (u.endsWith('/GetMcpServerStates')) {
+        if (hangNextStateFetch) {
+          hangNextStateFetch = false;
+          return new Promise((resolve, reject) => {
+            if (opts && opts.signal) {
+              opts.signal.addEventListener('abort', () => reject(new Error('aborted')));
+            }
+            resolveSlowState = () => resolve({ ok: true, status: 200, json: () => Promise.resolve({ states: currentStates }) });
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ states: currentStates }) });
+      }
+      if (u.endsWith('/RefreshMcpServers')) {
+        refreshCalls.push(body);
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) });
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(code, sandbox);
+
+  // 1. Initial error refresh skips interactive auth servers and READY servers.
+  const r1 = await sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true });
+  assert.deepStrictEqual(Array.from(r1.refreshed), ['github'], 'must refresh errored non-interactive server');
+  assert.strictEqual(refreshCalls.length, 1);
+  assert.deepStrictEqual(Object.assign({}, refreshCalls[0]), { shallow: false, serverName: 'github' });
+
+  // 2. Within 15s backoff, ordinary check and agy:host-resume must NOT bypass cooldown.
+  fakeNow += 5000;
+  const r2 = await sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true });
+  assert.deepStrictEqual(Array.from(r2.refreshed), [], 'must respect per-server backoff inside cooldown');
+  winTarget.dispatchEvent({ type: 'agy:host-resume' });
+  winTarget.dispatchEvent({ type: 'online' }); // synthetic online without prior offline
+  timers.flushByDelay(2000);
+  await flushMicrotasks();
+  assert.strictEqual(refreshCalls.length, 1, 'host-resume and synthetic online must not reset backoff');
+
+  // 3. PENDING status must preserve backoff so PENDING -> ERROR keeps cooldown.
+  currentStates = [{ spec: { serverName: 'github' }, status: 1 }];
+  await sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true });
+  assert.strictEqual(sandbox.__AG_MCP_RECOVERY__.getBackoffSize(), 1, 'PENDING must preserve backoff entry');
+  currentStates = [{ spec: { serverName: 'github' }, status: 3 }];
+  await sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true });
+  assert.strictEqual(refreshCalls.length, 1, 'PENDING -> ERROR inside cooldown must not bypass backoff');
+
+  // 4. Debounce merging: agy:network-online followed by focus & agy:stream-recover must retain resetBackoff.
+  winTarget.dispatchEvent({ type: 'agy:network-online' });
+  winTarget.dispatchEvent({ type: 'focus' });
+  winTarget.dispatchEvent({ type: 'agy:stream-recover' });
+  timers.flushByDelay(2000);
+  await flushMicrotasks();
+  assert.strictEqual(refreshCalls.length, 2, 'merged network-online debounce must retain resetBackoff');
+
+  // 5. Hung fetch times out and frees inFlight; queued trigger runs as follow-up.
+  hangNextStateFetch = true;
+  const pHang = sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true });
+  const pQueued = sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true, resetBackoff: true });
+  const qRes = await pQueued;
+  assert.strictEqual(qRes.queued, true, 'trigger arriving during active run must be queued');
+  timers.flushAll(); // fire RPC timeout (12s)
+  await pHang;
+  await flushMicrotasks();
+  assert.strictEqual(refreshCalls.length, 3, 'queued reset trigger must run after hung RPC times out');
+
+  // 6. Removed server is pruned from backoff map cleanly.
+  currentStates = [{ spec: { serverName: 'other' }, status: 2 }];
+  await sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true });
+  assert.strictEqual(sandbox.__AG_MCP_RECOVERY__.getBackoffSize(), 0, 'removed server must be pruned from backoff');
+
+  // 7. Native coordinator returning false suppresses duplicate WebView refresh.
+  currentStates = [{ spec: { serverName: 'github' }, status: 3 }];
+  sandbox.Android = {
+    tryClaimMcpRefresh: () => false,
+    releaseMcpRefresh: () => {},
+    markMcpServerReady: () => {},
+    resetMcpBackoff: () => {}
+  };
+  await sandbox.__AG_MCP_RECOVERY__.checkAndRecover({ force: true, resetBackoff: true });
+  assert.strictEqual(refreshCalls.length, 3, 'native claim denial must prevent duplicate refresh');
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+EOF
+
+    # Verify patch_main.py patched BOTH AdminControlsContext network recovery listener and retry condition
+    node - "$TMP/web/generated/main.js" <<'EOF'
+const fs = require('fs');
+const assert = require('assert');
+const mainJs = fs.readFileSync(process.argv[2], 'utf8');
+const anchor = '[AdminControlsContext] Failed to fetch admin controls';
+const idx = mainJs.indexOf(anchor);
+assert(idx !== -1, 'AdminControlsContext anchor missing');
+const win = mainJs.slice(idx, idx + 2000);
+assert(win.includes('window.addEventListener("agy:network-online"'), 'missing agy:network-online listener in AdminControlsContext');
+assert(win.includes('window.addEventListener("agy:stream-recover"'), 'missing agy:stream-recover listener in AdminControlsContext');
+assert(/(?:var )?[A-Za-z0-9_$]+=\(?[A-Za-z0-9_$]+==="failed"\|\|[A-Za-z0-9_$]+==="failed"\|\|/.test(win), 'missing accountFetchStatus==="failed" in AdminControlsContext retry condition');
 EOF
 fi
 

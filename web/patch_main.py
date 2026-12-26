@@ -3,8 +3,8 @@
 web/patch_main.py - Dynamic patcher for web/main.js.
 
 Locates the Appearance settings block and injects the Desktop Mode toggle,
-and integrates the Account Vault & Switcher into Settings -> Accounts and
-Settings -> Account. Safe, idempotent, and resilient to upstream changes.
+and optimizes markdown styles and scroll behavior. Safe, idempotent, and
+resilient to upstream changes.
 """
 
 import sys
@@ -22,12 +22,28 @@ def patch_main(file_path):
     modified = False
 
     # Fix voice left_home unmount abort bug
-    target_unmount = 'E.current!==YU||DU||kV("left_home")'
-    replacement_unmount = 'E.current!==YU||DU||XU||kV("left_home")'
-    if target_unmount in content:
-        content = content.replace(target_unmount, replacement_unmount)
-        print("[web-patch] Patched voice left_home unmount race condition")
-        modified = True
+    lh_idx = content.find('("left_home")')
+    if lh_idx != -1:
+        lh_win = content[max(0, lh_idx - 120):min(len(content), lh_idx + 1600)]
+        lh_m = re.search(
+            r'([A-Za-z0-9_$]+)\.current!==([A-Za-z0-9_$]+)\|\|([A-Za-z0-9_$]+)\|\|([A-Za-z0-9_$]+)\("left_home"\)',
+            lh_win,
+        )
+        if lh_m:
+            ref_var, gen_var, ws_var, reset_fn = lh_m.groups()
+            start_m = re.search(
+                rf'if\(!\(([A-Za-z0-9_$]+)\|\|{re.escape(ws_var)}\|\|',
+                lh_win[lh_m.end():],
+            )
+            if start_m:
+                starting_var = start_m.group(1)
+                content = content.replace(
+                    lh_m.group(0),
+                    f'{ref_var}.current!=={gen_var}||{ws_var}||{starting_var}||{reset_fn}("left_home")',
+                    1,
+                )
+                print("[web-patch] Patched voice left_home unmount race condition")
+                modified = True
 
     # Separate AbortError from NotReadableError in microphone error handler
     err_anchor = 'case "NotReadableError":case "AbortError":'
@@ -70,9 +86,9 @@ def patch_main(file_path):
             print("[web-patch] Patched audioWorklet addModule to use Blob URL fallback")
             modified = True
 
-    # Ensure any pre-existing setDesktopMode(v) call passes the native bridge token.
+    # Ensure any pre-existing setDesktopMode(v) call routes through the private bridge closure.
     legacy_desktop_call = "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(v)"
-    tokenized_desktop_call = "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(window.__AG_NATIVE_BRIDGE_TOKEN__||'',v)"
+    tokenized_desktop_call = "if(typeof window.__agCallNative__==='function')window.__agCallNative__('setDesktopMode',v)"
     if legacy_desktop_call in content:
         content = content.replace(legacy_desktop_call, tokenized_desktop_call)
         print("[web-patch] Upgraded legacy setDesktopMode(v) call to include bridge token")
@@ -92,18 +108,28 @@ def patch_main(file_path):
         print(f"[web-patch] Patched plugin OAuth sign-in mode to REDIRECT (1) ({oauth_count} match)")
         modified = True
 
+    theme_change_pattern = re.compile(
+        r'onThemeChange:\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)=>\{(?!try\{if\(\(\1===\'system\')'
+    )
+    if "setThemeByUser" not in content[max(0, content.find("onThemeChange:")):content.find("onThemeChange:") + 220] if "onThemeChange:" in content else False:
+        content, tc_count = theme_change_pattern.subn(
+            lambda m: (
+                f"onThemeChange:({m.group(1)},{m.group(2)})=>{{"
+                f"try{{if(({m.group(1)}==='system'||{m.group(1)}==='light'||{m.group(1)}==='dark')"
+                f"&&typeof window.__agCallNative__==='function')"
+                f"window.__agCallNative__('setThemeByUser',{m.group(1)})}}catch(_){{}}"
+            ),
+            content,
+            count=1,
+        )
+        if tc_count > 0:
+            print(f"[web-patch] Synced onThemeChange mode to AndroidBridge.setThemeByUser ({tc_count} match)")
+            modified = True
+
     if "Desktop Mode" in content or "ag_desktop_mode" in content:
         print("[web-patch] Desktop Mode toggle already present in main.js")
     else:
         content, ok = inject_desktop_mode(content)
-        if not ok:
-            return False
-        modified = True
-
-    if "__agAccountSwitcher" in content or "AgAccountsScreen" in content:
-        print("[web-patch] Account Switcher already present in main.js")
-    else:
-        content, ok = inject_account_switcher(content)
         if not ok:
             return False
         modified = True
@@ -118,6 +144,34 @@ def patch_main(file_path):
 
     content, changed_pag = optimize_pagination_and_scroll_anchor(content)
     if changed_pag:
+        modified = True
+
+    content, changed_feat = expose_android_features(content)
+    if changed_feat:
+        modified = True
+
+    content, changed_mss = inject_mobile_settings_search(content)
+    if changed_mss:
+        modified = True
+
+    content, changed_i18n = fix_i18n_catalog_path(content)
+    if changed_i18n:
+        modified = True
+
+    content, changed_remote = fix_remote_sidebar_visibility(content)
+    if changed_remote:
+        modified = True
+
+    content, changed_ac = patch_admin_controls_recovery(content)
+    if changed_ac:
+        modified = True
+
+    if 'screen:"RemotePC"' in content:
+        print("[web-patch] RemotePC & About screens already present in main.js")
+    else:
+        content, changed_sync = inject_sync_settings_screens(content)
+        if not changed_sync:
+            return False
         modified = True
 
     if modified:
@@ -144,6 +198,7 @@ def inject_desktop_mode(content):
     # 1. JSX Theme element injection: find Theme element in Appearance
     theme_idx = content.find('{label:"Theme"')
     theme_match = None
+    appearance_match = None
     react_id = "A"
     if theme_idx != -1:
         # Search backwards within a reasonable window for createElement
@@ -151,15 +206,34 @@ def inject_desktop_mode(content):
         window_end = min(len(content), theme_idx + 500)
         window_text = content[window_start:window_end]
         theme_pattern = re.compile(
-            r'([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{label:"Theme",.*?onSelect:[A-Za-z0-9_$]+\}\)'
+            r'([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{label:"Theme",.*?onSelect:[A-Za-z0-9_$]+\}\)',
+            re.DOTALL,
         )
         theme_match = theme_pattern.search(window_text)
         if theme_match:
             react_id = theme_match.group(1)
 
     if not theme_match:
+        # v2.41.1+: Appearance screen delegates settings to <BU screen="Appearance"/>
+        app_idx = content.find('screen:"Appearance"')
+        while app_idx != -1:
+            app_win_start = max(0, app_idx - 400)
+            app_win_end = min(len(content), app_idx + 200)
+            app_win = content[app_win_start:app_win_end]
+            app_pattern = re.compile(
+                r'([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{title:[A-Za-z0-9_$]+,description:[A-Za-z0-9_$]+\},'
+                r'\1\.createElement\([A-Za-z0-9_$]+,\{screen:"Appearance"\}\)'
+            )
+            appearance_match = app_pattern.search(app_win)
+            if appearance_match:
+                react_id = appearance_match.group(1)
+                theme_idx = app_win_start + appearance_match.end()
+                break
+            app_idx = content.find('screen:"Appearance"', app_idx + 1)
+
+    if not theme_match and not appearance_match:
         print("[web-patch] pattern not matched: theme element not found", file=sys.stderr)
-        return False
+        return content, False
 
     # 2. State hook injection pattern in Appearance component:
     # Pattern A (legacy): Matches var C=g!==3,D=g!==2,E=F=>G=>{F===t&&v(G)};
@@ -177,7 +251,7 @@ def inject_desktop_mode(content):
 
     if not hook_match and not ret_target:
         print(f"[web-patch] patterns not matched: hook=False, ret_target=False", file=sys.stderr)
-        return False
+        return content, False
 
     hook_code = (
         f"var [isDesktop,setIsDesktop]=(0,{react_id}.useState)(()=>{{"
@@ -185,13 +259,13 @@ def inject_desktop_mode(content):
         "var s=localStorage.getItem('ag_desktop_mode');return s===null?!1:s==='true'}catch(_){return !1}});"
         f"var onDesktopToggle=(0,{react_id}.useCallback)(v=>{{"
         "setIsDesktop(v);try{localStorage.setItem('ag_desktop_mode',String(v));"
-        "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(window.__AG_NATIVE_BRIDGE_TOKEN__||'',v)}catch(_){}},[]);"
+        "if(typeof window.__agCallNative__==='function')window.__agCallNative__('setDesktopMode',v)}catch(_){}},[]);"
         f"var [textZoom,setTextZoom]=(0,{react_id}.useState)(()=>{{"
         "try{if(window.Android&&typeof window.Android.getTextZoom==='function')return window.Android.getTextZoom();"
         "var s=localStorage.getItem('ag_text_zoom');return s===null?100:Number(s)||100}catch(_){return 100}});"
         f"var onTextZoomChange=(0,{react_id}.useCallback)(e=>{{"
         "var v=Number(e&&e.target?e.target.value:e)||100;setTextZoom(v);try{localStorage.setItem('ag_text_zoom',String(v));"
-        "if(window.Android&&typeof window.Android.setTextZoom==='function')window.Android.setTextZoom(window.__AG_NATIVE_BRIDGE_TOKEN__||'',v)}catch(_){}},[]);"
+        "if(typeof window.__agCallNative__==='function')window.__agCallNative__('setTextZoom',v)}catch(_){}},[]);"
     )
 
     # Detect switch and setting item components
@@ -213,16 +287,42 @@ def inject_desktop_mode(content):
             if sw_m2:
                 switch_comp = sw_m2.group(1)
 
-    orig_theme = theme_match.group(0)
-    injected_theme = (
-        orig_theme
-        + f',{react_id}.createElement({item_comp},{{label:"Desktop Mode",description:"Use desktop viewport and user agent for the workspace",'
-        + f'rightElement:{react_id}.createElement({switch_comp},{{checked:isDesktop,onCheckedChange:onDesktopToggle}})}})'
-        + f',{react_id}.createElement({item_comp},{{label:"Interface Scale",description:"Adjust text and UI zoom level ("+textZoom+"%)",'
-        + f'rightElement:{react_id}.createElement("div",{{style:{{display:"flex",alignItems:"center",gap:"8px"}}}},'
-        + f'{react_id}.createElement("input",{{type:"range",min:50,max:200,step:5,value:textZoom,onChange:onTextZoomChange,style:{{width:"110px",accentColor:"var(--vscode-focusBorder, #3b82f6)"}}}}),'
-        + f'{react_id}.createElement("span",{{style:{{minWidth:"38px",textAlign:"right",fontSize:"12px",opacity:0.8}}}},textZoom+"%"))}})'
+    desktop_el = (
+        f'{react_id}.createElement({item_comp},{{label:"Desktop Mode",description:"Use desktop viewport and user agent for the workspace",'
+        f'rightElement:{react_id}.createElement({switch_comp},{{checked:isDesktop,onCheckedChange:onDesktopToggle}})}})'
     )
+    scale_el = (
+        f'{react_id}.createElement({item_comp},{{label:"Interface Scale",description:"Adjust text and UI zoom level ("+textZoom+"%)",'
+        f'rightElement:{react_id}.createElement("div",{{style:{{display:"flex",alignItems:"center",gap:"8px"}}}},'
+        f'{react_id}.createElement("input",{{type:"range",min:50,max:200,step:5,value:textZoom,onChange:onTextZoomChange,style:{{width:"110px",accentColor:"var(--vscode-focusBorder, #3b82f6)"}}}}),'
+        f'{react_id}.createElement("span",{{style:{{minWidth:"38px",textAlign:"right",fontSize:"12px",opacity:0.8}}}},textZoom+"%"))}})'
+    )
+
+    if theme_match:
+        orig_theme = theme_match.group(0)
+        synced_theme = re.sub(
+            r'onSelect:([A-Za-z0-9_$]+)\}\)$',
+            lambda m: (
+                f"onSelect:P=>{{try{{var t=P===1?'system':(P===2?'light':'dark');"
+                f"if(typeof window.__agCallNative__==='function')"
+                f"window.__agCallNative__('setThemeByUser',t)}}catch(_){{}}"
+                f"return {m.group(1)}(P)}}}})"
+            ),
+            orig_theme,
+            count=1,
+        )
+        injected_theme = synced_theme + f',{desktop_el},{scale_el}'
+    else:
+        orig_theme = appearance_match.group(0)
+        card_m = re.search(
+            r'var ([A-Za-z0-9_$]+)=\(\{children:[A-Za-z0-9_$]+\}\)=>[A-Za-z0-9_$]+\.createElement\("div",\{className:"agy-card ',
+            content,
+        )
+        if card_m:
+            card_comp = card_m.group(1)
+            injected_theme = orig_theme + f',{react_id}.createElement({card_comp},null,{desktop_el},{scale_el})'
+        else:
+            injected_theme = orig_theme + f',{desktop_el},{scale_el}'
 
     if hook_match:
         orig_hook = hook_match.group(1)
@@ -233,7 +333,7 @@ def inject_desktop_mode(content):
         last_ret_pos = pre_theme.rfind(ret_target)
         if last_ret_pos == -1:
             print("[web-patch] failed to locate return statement before theme element", file=sys.stderr)
-            return False
+            return content, False
         pre_theme = pre_theme[:last_ret_pos] + hook_code + ret_target + pre_theme[last_ret_pos + len(ret_target):]
         content = pre_theme + post_theme
 
@@ -243,105 +343,40 @@ def inject_desktop_mode(content):
     return content, True
 
 
-def inject_account_switcher(content):
-    # 1. Discover Settings & auth symbols dynamically using bounded slices
-    gob_idx = content.find("Manage your plan, credentials, and general preferences.")
-    if gob_idx == -1:
-        print("[web-patch] account switcher: GOb anchor not found", file=sys.stderr)
+def inject_sync_settings_screens(content):
+    """Register Antigravity Sync RemotePC and About screens inside Settings."""
+    ref_idx = content.find('"g1-referral-invite-button"')
+    if ref_idx == -1:
+        print("[web-patch] sync settings: g1-referral-invite-button anchor not found", file=sys.stderr)
         return content, False
-    gob_win = content[max(0, gob_idx - 2500):min(len(content), gob_idx + 4500)]
+    ref_win = content[max(0, ref_idx - 2200):min(len(content), ref_idx + 400)]
 
-    gob_m = re.search(
-        r'var\s+([A-Za-z0-9_$]+)=\(\{isActive:[A-Za-z0-9_$]+\}=\{\}\)=>\{var\s+([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(\)\.core\.authService\b',
-        gob_win,
-    )
-    if not gob_m:
-        print("[web-patch] account switcher: GOb header pattern not matched", file=sys.stderr)
-        return content, False
-
-    auth_svc_var = gob_m.group(2)
-    sd_fn = gob_m.group(3)
-    gob_hdr_tail = gob_win[gob_m.start():min(len(gob_win), gob_m.start() + 900)]
-
-    sel_m = re.search(
-        r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\),([A-Za-z0-9_$]+)=\2\(([A-Za-z0-9_$]+)\)',
-        gob_hdr_tail,
-    )
-    if not sel_m:
-        print("[web-patch] account switcher: GOb selector bindings not matched", file=sys.stderr)
-        return content, False
-    user_status_var, el_fn, sb_sel, auth_state_var, xk_sel = sel_m.groups()
-
-    rc_m = re.search(r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\.get\("isRemoteControl"\)\?\?!1', gob_hdr_tail)
-    nj_call_m = re.search(
-        rf'\b{re.escape(rc_m.group(2))}=([A-Za-z0-9_$]+)\(\)' if rc_m else r'([A-Za-z0-9_$]+)=\1\(\)',
-        gob_hdr_tail,
-    ) if rc_m else None
-    if not rc_m or not nj_call_m:
-        print("[web-patch] account switcher: GOb remote-control settings binding not matched", file=sys.stderr)
-        return content, False
-    is_rc_var = rc_m.group(1)
-    nj_fn = nj_call_m.group(1)
-
-    gob_tail_preview = content[gob_idx:min(len(content), gob_idx + 5200)]
-    login_click_m = re.search(
-        rf'onClick:\(\)=>\{{([A-Za-z0-9_$]+)\(\);{re.escape(auth_svc_var)}\.showLoginFlow\(\)\}}',
-        gob_tail_preview,
-    )
-    close_hook_m = re.search(
-        rf'\b{re.escape(login_click_m.group(1))}=([A-Za-z0-9_$]+)\(\)(\.useCloseSettings\(\))?',
-        gob_hdr_tail,
-    ) if login_click_m else None
-    if not login_click_m or not close_hook_m:
-        print("[web-patch] account switcher: GOb closeSettings hook not matched", file=sys.stderr)
-        return content, False
-    close_settings_var = login_click_m.group(1)
-    close_settings_expr = f"{close_hook_m.group(1)}(){close_hook_m.group(2) or ''}"
-
-    # Locate LU, PU, NU, OU, BI, Dgb, Ew, eE, react_id
     lu_m = re.search(
-        r'([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{title:"Account",description:"Manage your plan, credentials, and general preferences\."\},.*?'
-        r'\1\.createElement\(([A-Za-z0-9_$]+),\{title:"Account"\},.*?'
-        r'\1\.createElement\(([A-Za-z0-9_$]+),null,[A-Za-z0-9_$]+&&\1\.createElement\(([A-Za-z0-9_$]+),',
-        gob_win,
+        r'return\s+([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{title:[^,]+,titleAction:.*?,description:[^}]+\},'
+        r'[^)]*?\1\.createElement\(([A-Za-z0-9_$]+),\{title:[^}]+\},'
+        r'\1\.createElement\(([A-Za-z0-9_$]+),null,'
+        r'[^)]*?\1\.createElement\(([A-Za-z0-9_$]+),',
+        ref_win,
         re.DOTALL,
     )
     if not lu_m:
-        print("[web-patch] account switcher: LU/PU/NU/OU pattern not matched", file=sys.stderr)
+        print("[web-patch] sync settings: LU/PU/NU/OU pattern not matched", file=sys.stderr)
         return content, False
-    react_id = lu_m.group(1)
-    lu_comp = lu_m.group(2)
-    pu_comp = lu_m.group(3)
-    nu_comp = lu_m.group(4)
-    ou_comp = lu_m.group(5)
+    react_id, lu_comp, pu_comp, nu_comp, ou_comp = lu_m.groups()
 
     bi_m = re.search(
         rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{variant:"secondary",\s*size:"sm",\s*"data-testid":"g1-referral-invite-button"',
-        gob_win,
+        ref_win,
         re.DOTALL,
     )
     if not bi_m:
-        print("[web-patch] account switcher: BI button component not matched", file=sys.stderr)
+        print("[web-patch] sync settings: BI button component not matched", file=sys.stderr)
         return content, False
     bi_comp = bi_m.group(1)
 
-    nav_idx = content.find('"settings-nav-item-Account"')
-    if nav_idx == -1:
-        print("[web-patch] account switcher: settings-nav-item-Account not found", file=sys.stderr)
-        return content, False
-    dgb_m = re.search(
-        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{src:',
-        content[nav_idx:min(len(content), nav_idx + 600)],
-        re.DOTALL,
-    )
-    if not dgb_m:
-        print("[web-patch] account switcher: Dgb avatar component not matched", file=sys.stderr)
-        return content, False
-    dgb_comp = dgb_m.group(1)
-
     ew_idx = content.find('name:"arrow_back"')
     if ew_idx == -1:
-        print("[web-patch] account switcher: arrow_back icon not found", file=sys.stderr)
+        print("[web-patch] sync settings: arrow_back icon not found", file=sys.stderr)
         return content, False
     ew_m = re.search(
         rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{name:"arrow_back"',
@@ -349,155 +384,69 @@ def inject_account_switcher(content):
         re.DOTALL,
     )
     if not ew_m:
-        print("[web-patch] account switcher: Ew icon component not matched", file=sys.stderr)
+        print("[web-patch] sync settings: Ew icon component not matched", file=sys.stderr)
         return content, False
     ew_comp = ew_m.group(1)
 
-    ee_idx = content.find('"confirm-delete-all-user-data"')
-    if ee_idx == -1:
-        print("[web-patch] account switcher: confirm-delete-all-user-data not found", file=sys.stderr)
+    # 1. Register RemotePC and About in the Settings screen list (supports both old and 2.43+ section format)
+    wmb_m = re.search(r'\[(\{screen:"General"(?:,section:"([^"]+)")?\},)', content)
+    if not wmb_m:
+        print("[web-patch] sync settings: screen list anchor not matched", file=sys.stderr)
         return content, False
-    ee_m = re.search(
-        rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),\s*\{{size:16\}}',
-        content[ee_idx:min(len(content), ee_idx + 400)],
-        re.DOTALL,
-    )
-    if not ee_m:
-        print("[web-patch] account switcher: eE spinner component not matched", file=sys.stderr)
-        return content, False
-    ee_comp = ee_m.group(1)
-
-    # Locate store hook/context and K_b (refreshUserStatus hook)
-    kb_idx = content.find('[UserStatusSync] Failed to fetch user status:')
-    if kb_idx == -1:
-        print("[web-patch] account switcher: UserStatusSync anchor not found", file=sys.stderr)
-        return content, False
-    kb_win = content[kb_idx:min(len(content), kb_idx + 1200)]
-    kb_m = re.search(
-        rf'function\s+([A-Za-z0-9_$]+)\(\)\{{var\s+[A-Za-z0-9_$]+=([A-Za-z0-9_$]+)\(\),[A-Za-z0-9_$]+=\(0,{re.escape(react_id)}\.useContext\)',
-        kb_win,
-        re.DOTALL,
-    )
-    if kb_m:
-        kb_fn = kb_m.group(1)
-        store_expr = f"{kb_m.group(2)}()"
-    else:
-        kb_ctx_m = re.search(
-            rf'function\s+([A-Za-z0-9_$]+)\(\)\{{var\s+[A-Za-z0-9_$]+=\(0,{re.escape(react_id)}\.useContext\)\(([A-Za-z0-9_$]+)\)\?\.store,[A-Za-z0-9_$]+=\(0,{re.escape(react_id)}\.useContext\)',
-            kb_win,
-            re.DOTALL,
-        )
-        if not kb_ctx_m:
-            print("[web-patch] account switcher: K_b / cl hook pattern not matched", file=sys.stderr)
-            return content, False
-        kb_fn = kb_ctx_m.group(1)
-        store_expr = f"(0,{react_id}.useContext)({kb_ctx_m.group(2)})?.store"
-
-    # 2. Auto-capture hook inside I_b when getUserStatus succeeds
-    ib_win = content[max(0, kb_idx - 800):kb_idx]
-    ib_m = re.search(
-        r'(function\s+[A-Za-z0-9_$]+\(\{agentService:[A-Za-z0-9_$]+,store:([A-Za-z0-9_$]+),.*?'
-        r'\{userStatus:([A-Za-z0-9_$]+)\}=[^;]+;if\(![A-Za-z0-9_$]+\(\)\)\{if\(\3\)\{)',
-        ib_win,
-        re.DOTALL,
-    )
-    if not ib_m:
-        print("[web-patch] account switcher: I_b userStatus sync hook not matched", file=sys.stderr)
-        return content, False
-    ib_prefix = ib_m.group(1)
-    ib_store = ib_m.group(2)
-    ib_status = ib_m.group(3)
-    ib_hook = f"try{{window.__agAccountSwitcher&&{ib_status}.email&&window.__agAccountSwitcher.syncProfile({ib_status},{xk_sel}({ib_store}.getState())?.context)}}catch(_){{}}"
-    content = content.replace(ib_prefix, ib_prefix + ib_hook, 1)
-
-    # 3. Inject hooks & Saved Accounts section into GOb (Account settings screen)
-    # Must patch specifically at GOb's header (gob_m) — NOT global replace, because
-    # earlier components like xOb also start with `var b=sd().core.authService`.
-    gob_win_offset = max(0, gob_idx - 2500)
-    gob_abs_start = gob_win_offset + gob_m.start()
-    gob_header_str = gob_m.group(0)
-    gob_anchor_prefix = f"var {auth_svc_var}={sd_fn}().core.authService"
-    gob_hooks = (
-        f"var _agStore={store_expr},_agRefreshStatus={kb_fn}(),"
-        f"_agAuthState={el_fn}({xk_sel}),_agRc={nj_fn}().get(\"isRemoteControl\")??!1;"
-    )
-    if gob_anchor_prefix not in gob_header_str:
-        print("[web-patch] account switcher: GOb hook anchor missing in GOb header", file=sys.stderr)
-        return content, False
-    patched_gob_header = gob_header_str.replace(gob_anchor_prefix, gob_hooks + gob_anchor_prefix, 1)
-    content = content[:gob_abs_start] + patched_gob_header + content[gob_abs_start + len(gob_header_str):]
-
-    gob_tail_win = content[gob_idx:min(len(content), gob_idx + 5200)]
-    gob_tail_m = re.search(
-        r'("Sign In"\)\}\)\)\)\)),([A-Za-z0-9_$]+&&[A-Za-z0-9_$]+&&' + re.escape(react_id) + r'\.createElement\([A-Za-z0-9_$]+,\{deleteAllUserData:[A-Za-z0-9_$]+\}\))',
-        gob_tail_win,
-        re.DOTALL,
-    )
-    if not gob_tail_m:
-        print("[web-patch] account switcher: GOb Saved Accounts insertion anchor not matched", file=sys.stderr)
-        return content, False
-    section_call = (
-        f"(window.__agAccountSwitcher?window.__agAccountSwitcher.renderSection({{"
-        f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
-        f"BI:{bi_comp},Dgb:{dgb_comp},Ew:{ew_comp},eE:{ee_comp},"
-        f"userStatus:{user_status_var},authState:_agAuthState,authService:{auth_svc_var},"
-        f"refreshUserStatus:_agRefreshStatus,getStoreState:()=>_agStore?.getState(),"
-        f"closeSettings:{close_settings_var},isRemoteControl:_agRc}}):null)"
-    )
+    sec_prop = f',section:"{wmb_m.group(2)}"' if wmb_m.group(2) else ''
+    wmb_idx = wmb_m.start()
     content = content.replace(
-        gob_tail_m.group(0),
-        f"{gob_tail_m.group(1)},{section_call},{gob_tail_m.group(2)}",
+        wmb_m.group(0),
+        f'[{wmb_m.group(1)}{{screen:"RemotePC"{sec_prop}}},{{screen:"About"{sec_prop}}},',
         1,
     )
 
-    # 4. Register "RemotePC" and "Accounts" screens in Settings navigation (wMb, xMb, oXb)
-    wmb_target = '[{screen:"General"},'
-    wmb_idx = content.find(wmb_target)
-    if wmb_idx == -1:
-        print("[web-patch] account switcher: wMb screen list not matched", file=sys.stderr)
-        return content, False
-    content = content.replace(wmb_target, '[{screen:"General"},{screen:"RemotePC",label:"Remote PC"},{screen:"Accounts",label:"Accounts"},{screen:"About",label:"About"},', 1)
-
+    # 2. Ensure screen filter never hides RemotePC or About
     xmb_m = re.search(
         r'(function\s+[A-Za-z0-9_$]+\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{return\s+[A-Za-z0-9_$]+\.map\(([A-Za-z0-9_$]+)=>\4\.screen\)\.filter\(\4=>)(\(!([A-Za-z0-9_$]+)\.includes\(\4\)\|\|\3\.includes\(\4\)\)&&\2\(\4\)\)\})',
-        content[wmb_idx:min(len(content), wmb_idx + 700)],
+        content[wmb_idx:min(len(content), wmb_idx + 1800)],
         re.DOTALL,
     )
     if not xmb_m:
-        print("[web-patch] account switcher: xMb filter pattern not matched", file=sys.stderr)
+        print("[web-patch] sync settings: screen filter pattern not matched", file=sys.stderr)
         return content, False
     xmb_c = xmb_m.group(4)
     content = content.replace(
         xmb_m.group(0),
-        f"{xmb_m.group(1)}{xmb_c}===\"RemotePC\"||{xmb_c}===\"Accounts\"||{xmb_c}===\"About\"||{xmb_m.group(5)}",
+        f'{xmb_m.group(1)}{xmb_c}==="RemotePC"||{xmb_c}==="About"||{xmb_m.group(5)}',
         1,
     )
 
+    # 3. Add human-readable labels in OW(a, ...) label switch
+    lbl_m = re.search(
+        r'(function\s+[A-Za-z0-9_$]+\([A-Za-z0-9_$]+,\{renameProjectsToWorkspaces:[A-Za-z0-9_$]+=!1\}=\{\}\)\{switch\([A-Za-z0-9_$]+\)\{)(case\s+"General":)',
+        content[wmb_idx:min(len(content), wmb_idx + 2200)],
+        re.DOTALL,
+    )
+    if lbl_m:
+        content = content.replace(
+            lbl_m.group(0),
+            f'{lbl_m.group(1)}case "RemotePC":return "Remote PC";case "About":return "About";{lbl_m.group(2)}',
+            1,
+        )
+
+    # 4. Register AgRemotePCScreen & AgAboutScreen in the Settings screen renderer switch
     oxb_idx = content.find('case "Account":return')
+    # Find the switch that returns React.createElement(..., ...) rather than i18n string
+    while oxb_idx != -1 and f'{react_id}.createElement' not in content[oxb_idx:oxb_idx + 80]:
+        oxb_idx = content.find('case "Account":return', oxb_idx + 20)
     if oxb_idx == -1:
-        print("[web-patch] account switcher: oXb case Account not found", file=sys.stderr)
+        print("[web-patch] sync settings: screen renderer switch not found", file=sys.stderr)
         return content, False
     oxb_m = re.search(
         r'(function\s+[A-Za-z0-9_$]+\([A-Za-z0-9_$]+,[A-Za-z0-9_$]+=!0\)\{.*?switch\([A-Za-z0-9_$]+\)\{)(case\s+"Account":)',
-        content[max(0, oxb_idx - 200):min(len(content), oxb_idx + 60)],
+        content[max(0, oxb_idx - 220):min(len(content), oxb_idx + 60)],
         re.DOTALL,
     )
     if not oxb_m:
-        print("[web-patch] account switcher: oXb switch pattern not matched", file=sys.stderr)
+        print("[web-patch] sync settings: screen renderer switch pattern not matched", file=sys.stderr)
         return content, False
 
-    ag_screen_comp = (
-        f"function AgAccountsScreen(){{"
-        f"var _u={el_fn}({sb_sel}),_au={el_fn}({xk_sel}),_as={sd_fn}().core.authService,"
-        f"_rf={kb_fn}(),_st={store_expr},_cs={close_settings_expr},"
-        f"_rc={nj_fn}().get(\"isRemoteControl\")??!1;"
-        f"return window.__agAccountSwitcher?window.__agAccountSwitcher.renderScreen({{"
-        f"React:{react_id},LU:{lu_comp},PU:{pu_comp},NU:{nu_comp},OU:{ou_comp},"
-        f"BI:{bi_comp},Dgb:{dgb_comp},Ew:{ew_comp},eE:{ee_comp},"
-        f"userStatus:_u,authState:_au,authService:_as,"
-        f"refreshUserStatus:_rf,getStoreState:()=>_st?.getState(),"
-        f"closeSettings:_cs,isRemoteControl:_rc}}):null}}"
-    )
     ag_remote_comp = (
         f"function AgRemotePCScreen(){{"
         f"return window.__agRemoteSyncUI?window.__agRemoteSyncUI.renderScreen({{"
@@ -512,11 +461,11 @@ def inject_account_switcher(content):
     )
     content = content.replace(
         oxb_m.group(0),
-        f"{ag_remote_comp}{ag_about_comp}{ag_screen_comp}{oxb_m.group(1)}case \"RemotePC\":return {react_id}.createElement(AgRemotePCScreen,null);case \"Accounts\":return {react_id}.createElement(AgAccountsScreen,null);case \"About\":return {react_id}.createElement(AgAboutScreen,null);{oxb_m.group(2)}",
+        f'{ag_remote_comp}{ag_about_comp}{oxb_m.group(1)}case "RemotePC":return {react_id}.createElement(AgRemotePCScreen,null);case "About":return {react_id}.createElement(AgAboutScreen,null);{oxb_m.group(2)}',
         1,
     )
 
-    print("[web-patch] Successfully patched Account Switcher into Settings -> Accounts and Account")
+    print("[web-patch] Successfully patched RemotePC and About screens into Settings")
     return content, True
 
 
@@ -762,23 +711,23 @@ def optimize_pagination_and_scroll_anchor(content):
     win = content[win_start:win_end]
 
     beb_m = re.search(
-        r'const ([A-Za-z0-9_$]+)=new WeakMap;\s*'
+        r'(const|var) ([A-Za-z0-9_$]+)=new WeakMap;\s*'
         r'function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{\s*'
-        r'return performance\.now\(\)-\4\.markedAt<=250&&Math\.abs\(\3\.scrollTop-\4\.targetTop\)<=2\}\s*'
+        r'return performance\.now\(\)-\5\.markedAt<=250&&Math\.abs\(\4\.scrollTop-\5\.targetTop\)<=2\}\s*'
         r'function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+)\)\{\s*'
-        r'var ([A-Za-z0-9_$]+)=\1\.get\(\6\);\s*'
-        r'if\(!\7\)return!1;\s*'
-        r'if\(\2\(\6,\7\)\)return queueMicrotask\(\(\)=>\{\1\.get\(\6\)===\7&&\1\.delete\(\6\)\}\),!0;\s*'
-        r'\1\.delete\(\6\);return!1\}',
+        r'var ([A-Za-z0-9_$]+)=\2\.get\(\7\);\s*'
+        r'if\(!\8\)return!1;\s*'
+        r'if\(\3\(\7,\8\)\)return queueMicrotask\(\(\)=>\{\2\.get\(\7\)===\8&&\2\.delete\(\7\)\}\),!0;\s*'
+        r'\2\.delete\(\7\);return!1\}',
         win,
     )
     if not beb_m:
         print("[web-patch] warning: $P/aEb/bEb block not matched", file=sys.stderr)
         return content, changed
 
-    p_map, aeb_fn, a1_v, b1_v, beb_fn, a2_v, b2_v = beb_m.groups()
+    decl_kw, p_map, aeb_fn, a1_v, b1_v, beb_fn, a2_v, b2_v = beb_m.groups()
     beb_replacement = (
-        f'const {p_map}=new WeakMap,_agRestoreAnchor=new WeakMap;'
+        f'{decl_kw} {p_map}=new WeakMap,_agRestoreAnchor=new WeakMap;'
         f'function {aeb_fn}({a1_v},{b1_v}){{return performance.now()-{b1_v}.markedAt<=250&&Math.abs({a1_v}.scrollTop-{b1_v}.targetTop)<=2}}'
         f'function {beb_fn}({a2_v}){{var {b2_v}={p_map}.get({a2_v});if(!{b2_v})return!1;'
         f'if({aeb_fn}({a2_v},{b2_v}))return queueMicrotask(()=>{{if({p_map}.get({a2_v})==={b2_v}){{{p_map}.delete({a2_v});_agRestoreAnchor.get({a2_v})?.()}}}}),!0;'
@@ -913,6 +862,370 @@ def optimize_pagination_and_scroll_anchor(content):
     content = content[:win_start] + win + content[win_end:]
     print("[web-patch] Coordinated cEb/cQ overflowAnchor restoration & rAF-coalesced scroll button updates")
     return content, True
+
+
+def expose_android_features(content):
+    """Enable standalone-compatible features gated away from Web / Web.Mobile."""
+    changed = False
+
+    # 1. Gemini API Keys (Settings > Models & Usage > API Keys): allow Web/Web.Mobile alongside Electron.
+    content, n_gated = re.subn(
+        r'(geminiApiKeys:\{feature:\{enabled:!1\},\s*applyAll:\[\{runtimeGating:\{host:\[([A-Za-z0-9_$]+)\.Electron)\]\}(,feature:\{enabled:!0\}\}\])',
+        r'\1,\2.Web,\2.Web.Mobile]}\3',
+        content,
+    )
+    content, n_plain = re.subn(
+        r'geminiApiKeys:\{feature:\{enabled:!1\}\}',
+        'geminiApiKeys:{feature:{enabled:!0}}',
+        content,
+    )
+    if n_gated or n_plain:
+        print(f"[web-patch] Exposed geminiApiKeys feature for Web/Mobile (gated={n_gated}, plain={n_plain})")
+        changed = True
+
+    # 2. Wire Android relaunchApp bridge fallback in API Keys Relaunch button.
+    if "window.Android.relaunchApp" not in content:
+        content, n = re.subn(
+            r'(function [A-Za-z0-9_$]+\(\{isActive:[A-Za-z0-9_$]+,flushDraftRef:[A-Za-z0-9_$]+\}\)\{[^;]{0,200}?=)([A-Za-z0-9_$]+)\(\)\.get\("electronNativeFeature"\)\?\.relaunchApp',
+            r'\1\2().get("electronNativeFeature")?.relaunchApp??(typeof window!=="undefined"&&typeof window.__agCallNative__==="function"?()=>window.__agCallNative__("relaunchApp"):void 0)',
+            content,
+            count=1,
+        )
+        if n:
+            print("[web-patch] Bridged Android relaunchApp for Gemini API Key Relaunch button")
+            changed = True
+
+    # 3. Seasonal touches (holidayFrost): allow Web.Mobile alongside Web.Desktop/Electron.
+    content, n = re.subn(
+        r'(holidayFrost:\{feature:\{enabled:!1,ignoreDate:!1\},\s*applyAll:\[\{runtimeGating:\{host:\[([A-Za-z0-9_$]+)\.Web\.Desktop),(\2\.Electron\],customFlag:"enable-holiday-frost"\},feature:\{enabled:!0\}\},\{runtimeGating:\{host:\[\2\.Web\.Desktop),(\2\.Electron\],customFlag:"enable-holiday-frost-ignore-date"\})',
+        r'\1,\2.Web.Mobile,\3,\2.Web.Mobile,\4',
+        content,
+        count=1,
+    )
+    if n:
+        print("[web-patch] Exposed holidayFrost (Seasonal touches) for Web.Mobile")
+        changed = True
+
+    # 4. Settings Search: enable by default and remove the Web.Mobile + narrow killer override.
+    content, n = re.subn(
+        r'settingsSearch:\{feature:\{enabled:!(?:1|0)\},\s*applyAll:\[\{runtimeGating:\{customFlag:"enable-settings-search"\},feature:\{enabled:!0\}\}\],\s*important:\[\{runtimeGating:\{host:\[([A-Za-z0-9_$]+)\.Extension\]\},feature:null\},\s*\{runtimeGating:\{host:\[\1\.Web\.Mobile\],viewportWidthCohort:\["narrow"\]\},feature:null\}\s*\]\}',
+        r'settingsSearch:{feature:{enabled:!0},applyAll:[{runtimeGating:{customFlag:"enable-settings-search"},feature:{enabled:!0}}],important:[{runtimeGating:{host:[\1.Extension]},feature:null}]}',
+        content,
+        count=1,
+    )
+    if n:
+        print("[web-patch] Enabled settingsSearch for mobile and web")
+        changed = True
+
+    # 5. Worker diffComputation & fileTokenization: allow Web.Mobile alongside Web.Desktop/Electron.
+    content, n = re.subn(
+        r'(diffComputation:\{feature:[A-Za-z0-9_$]+,\s*applyFirst:\[\{runtimeGating:\{host:\[([A-Za-z0-9_$]+)\.Web\.Desktop),(\2\.Electron\]\},\s*get feature\(\))',
+        r'\1,\2.Web.Mobile,\3',
+        content,
+        count=1,
+    )
+    if n:
+        print("[web-patch] Exposed diffComputation worker for Web.Mobile")
+        changed = True
+
+    content, n = re.subn(
+        r'(fileTokenization:\{feature:null,\s*applyAll:\[\{runtimeGating:\{customFlag:"enable-enhanced-file-viewer",\s*host:\[([A-Za-z0-9_$]+)\.Web\.Desktop),(\2\.Electron\]\},\s*get feature\(\))',
+        r'\1,\2.Web.Mobile,\3',
+        content,
+        count=1,
+    )
+    if n:
+        print("[web-patch] Exposed fileTokenization for Web.Mobile")
+        changed = True
+
+    return content, changed
+
+
+def inject_mobile_settings_search(content):
+    """Render the settings search combobox at the top of the mobile Settings root view."""
+    if "_agSs" in content:
+        print("[web-patch] Mobile settings search already present")
+        return content, False
+
+    ss_idx = content.find('"data-settings-search"')
+    if ss_idx == -1:
+        print("[web-patch] warning: settings search input anchor not found; skipping mobile settings search", file=sys.stderr)
+        return content, False
+    pec_win = content[max(0, ss_idx - 2500):ss_idx]
+    pec_matches = re.findall(
+        r'function ([A-Za-z0-9_$]+)\(\{screens:[A-Za-z0-9_$]+,query:[A-Za-z0-9_$]+,onQueryChange:[A-Za-z0-9_$]+\}\)\{',
+        pec_win,
+    )
+    if not pec_matches:
+        print("[web-patch] warning: settings search component not found; skipping mobile settings search", file=sys.stderr)
+        return content, False
+    pec_fn = pec_matches[-1]
+
+    # Add optional mobile prop so mobile Settings uses bg-background, px-4 alignment, and touch sizing.
+    content, n_pec_sig = re.subn(
+        rf'(function {re.escape(pec_fn)}\(\{{screens:[A-Za-z0-9_$]+,query:[A-Za-z0-9_$]+,onQueryChange:[A-Za-z0-9_$]+)(\}}\)\{{)',
+        r'\1,mobile:_agMob\2',
+        content,
+        count=1,
+    )
+    if n_pec_sig:
+        content = content.replace(
+            'className:"sticky top-0 bg-sidebar px-2 pt-3 pb-1"',
+            'className:_agMob?"sticky top-0 z-10 bg-background px-4 pt-2 pb-2":"sticky top-0 bg-sidebar px-2 pt-3 pb-1"',
+            1,
+        )
+        content = content.replace(
+            'className:"agy-field focus-within-ring relative flex items-center h-8 rounded-lg bg-sidebar-muted border border-border"',
+            'className:_agMob?"agy-field focus-within-ring relative flex items-center h-9 rounded-lg bg-muted border border-border":"agy-field focus-within-ring relative flex items-center h-8 rounded-lg bg-sidebar-muted border border-border"',
+            1,
+        )
+        _row_cls = '"mx-2 px-2 py-1 rounded-lg cursor-pointer flex flex-col scroll-mt-14",'
+        _row_idx = content.find(_row_cls)
+        if _row_idx != -1:
+            _row_win = content[max(0, _row_idx - 32):_row_idx + len(_row_cls)]
+            _row_new, _rn = re.subn(
+                r'([A-Za-z0-9_$]+)\("mx-2 px-2 py-1 rounded-lg cursor-pointer flex flex-col scroll-mt-14",',
+                r'\1(_agMob?"mx-4 px-3 py-2 rounded-lg cursor-pointer flex flex-col scroll-mt-14":"mx-2 px-2 py-1 rounded-lg cursor-pointer flex flex-col scroll-mt-14",',
+                _row_win,
+                count=1,
+            )
+            if _rn:
+                content = content[:max(0, _row_idx - 32)] + _row_new + content[_row_idx + len(_row_cls):]
+
+    uac_idx = content.find('text:"Settings"')
+    if uac_idx == -1:
+        uac_idx = content.find('isScreenVisible("Provide Feedback")')
+    if uac_idx == -1:
+        print("[web-patch] warning: mobile Settings root anchor not found", file=sys.stderr)
+        return content, False
+    win_start = max(0, uac_idx - 1200)
+    win_end = min(len(content), uac_idx + 2500)
+    win = content[win_start:win_end]
+
+    m1 = re.search(
+        r'([A-Za-z0-9_$]+)\(\)\.settings\.isScreenVisible\("Provide Feedback"\),'
+        r'\{sharedNavItems:([A-Za-z0-9_$]+),globalScreens:[A-Za-z0-9_$]+,workspaces:[A-Za-z0-9_$]+,showWorkspacesSection:[A-Za-z0-9_$]+\}=[A-Za-z0-9_$]+\(\);'
+        r'([A-Za-z0-9_$]+)=\[\.\.\.\2\.filter\([^\n;]+\];',
+        win,
+    )
+    m2 = re.search(
+        r'return ([A-Za-z0-9_$]+)\.createElement\("div",\{ref:([A-Za-z0-9_$]+)\.setHost,className:"relative h-full w-full overflow-hidden"\},'
+        r'\1\.createElement\(([A-Za-z0-9_$]+),\{offset:-[A-Za-z0-9_$]+,active:[A-Za-z0-9_$]+,depth:0,footer:(.*?)\},'
+        r'(\1\.createElement\([A-Za-z0-9_$]+,\{text:(?:"Settings"|[A-Za-z0-9_$]+)\}\))',
+        win,
+        re.DOTALL,
+    )
+    if not m1 or not m2:
+        print("[web-patch] warning: mobile Settings component pattern not matched", file=sys.stderr)
+        return content, False
+
+    xk_fn, shared_var, screens_var = m1.groups()
+    react_id, _, fgb_comp, footer_expr, settings_hdr = m2.groups()
+
+    fgb_call_start = m2.start() + m2.group(0).find(f'{react_id}.createElement({fgb_comp},')
+    open_paren = fgb_call_start + len(f'{react_id}.createElement')
+    close_paren = _find_call_end(win, open_paren)
+    if close_paren == -1:
+        print("[web-patch] warning: mobile Settings depth-0 panel closing paren not found", file=sys.stderr)
+        return content, False
+
+    hdr_rel = m2.start(5)
+    body_children = win[hdr_rel:close_paren]
+
+    hooks = (
+        f'var _agSs={xk_fn}().get("settingsSearch")?.enabled??!1,'
+        f'[_agSq,_agSetSq]=(0,{react_id}.useState)(""),'
+        f'_agSb=_agSq.trim()!=="";'
+    )
+    rest_children = body_children[len(settings_hdr):].lstrip(",")
+    search_ui = (
+        f'{settings_hdr},'
+        f'_agSs&&{react_id}.createElement({pec_fn},'
+        f'{{screens:[...({shared_var}.includes("Account")?["Account"]:[]),...{screens_var}],'
+        f'query:_agSq,onQueryChange:_agSetSq,mobile:!0}}),'
+        f'!_agSb&&{react_id}.createElement({react_id}.Fragment,null,{rest_children})'
+    )
+
+    footer_start = m2.start(4)
+    new_win = (
+        win[:m2.start()]
+        + hooks
+        + win[m2.start():footer_start]
+        + f'_agSb?void 0:({footer_expr})'
+        + win[m2.end(4):hdr_rel]
+        + search_ui
+        + win[close_paren:]
+    )
+    content = content[:win_start] + new_win + content[win_end:]
+    print("[web-patch] Injected Settings Search (PEc) into mobile Settings root view")
+    return content, True
+
+def fix_i18n_catalog_path(content):
+    """Strip /generated from main.js basePrefix so /i18n/<locale>.json resolves to web/i18n/."""
+    anchor = '/i18n/${encodeURIComponent('
+    idx = content.find(anchor)
+    if idx == -1:
+        return content, False
+    win_start = max(0, idx - 800)
+    win_end = idx + 100
+    win = content[win_start:win_end]
+    if '.replace(/\\/generated$/,"")' in win:
+        return content, False
+    pattern = re.compile(
+        r'(if\(!([A-Za-z0-9_$]+)\.pathname\.endsWith\("/main\.js"\)\|\|\2\.pathname\.startsWith\("//"\)\)continue;'
+        r'let [A-Za-z0-9_$]+=\2\.pathname\.slice\(0,-8\))(;)'
+    )
+    new_win, n = pattern.subn(r'\1.replace(/\\/generated$/,"")\3', win, count=1)
+    if n == 0:
+        print("[web-patch] warning: i18n catalog basePrefix pattern not matched", file=sys.stderr)
+        return content, False
+    print("[web-patch] Fixed i18n catalog basePrefix for ./generated/main.js -> /i18n/<locale>.json")
+    return content[:win_start] + new_win + content[win_end:], True
+
+
+def fix_remote_sidebar_visibility(content):
+    """Keep Remote (cloud) sessions visible in sidebar without modifying persistence."""
+    v242_replacements = [
+        (
+            'return h.summary.cloud?!!k&&c.has(k):g||!k||k==="outside-of-project"?!0:b.has(k)})}',
+            'return h.summary.cloud?!0:g||!k||k==="outside-of-project"?!0:b.has(k)})}',
+            "Upe cloud filter (2.42)",
+        ),
+        (
+            'let G=new Map,I=new Map,M=new Map;for(let S of d){let T=S.summary.trajectoryMetadata?.projectId;if(!T||T==="outside-of-project")continue;if(!F.has(T)){let X=Aj(S.summary).at(0);if(!X)continue;',
+            'let G=new Map,I=new Map,M=new Map,rc=[];for(let S of d){let T=S.summary.trajectoryMetadata?.projectId;if(!T||T==="outside-of-project"){S.summary.cloud&&rc.push(S.cascadeId);continue}if(!F.has(T)){let X=Aj(S.summary).at(0);if(!X){S.summary.cloud&&rc.push(S.cascadeId);continue}',
+            "Vpe cloud fallback collector (2.42)",
+        ),
+        (
+            'offline:!0,emptyLabel:R})))}else if(b==="location"&&z){',
+            'offline:!0,emptyLabel:R})));if(rc.length>0){let K=chrome.i18n.getMessage("3448530117479187501");E.push({id:"location-cloud",label:x&&x!=="Remote"?x:K,dataTitle:x??"Remote",items:rc,icon:Lpe})}}else if(b==="location"&&z){',
+            "Vpe Remote fallback group (2.42)",
+        ),
+    ]
+    v243_replacements = [
+        (
+            'return l?.cloud?!(!m||!d.has(m)):k||!m||m==="outside-of-project"||c.has(m)})}',
+            'return l?.cloud?!0:k||!m||m==="outside-of-project"||c.has(m)})}',
+            "Aze cloud filter (2.43)",
+        ),
+        (
+            'let O=new Map,P=new Map,Q=new Map;for(let W=0;W<d.length;W++){let Z=d[W],Y=f[Z],ba=Y?.projectId;if(!ba||ba==="outside-of-project")continue;',
+            'let O=new Map,P=new Map,Q=new Map,rc=[];for(let W=0;W<d.length;W++){let Z=d[W],Y=f[Z],ba=Y?.projectId;if(!ba||ba==="outside-of-project"){Y?.cloud&&rc.push(Z);continue}',
+            "project/repo cloud fallback collector (2.43)",
+        ),
+        (
+            'if(!L.has(ba)){let ja=Y?.workspaceUri;if(!ja)continue;',
+            'if(!L.has(ba)){let ja=Y?.workspaceUri;if(!ja){Y?.cloud&&rc.push(Z);continue}',
+            "project/repo unknown-project cloud fallback (2.43)",
+        ),
+        (
+            'offline:!0,...(ba?{headerOnly:!0}:{emptyLabel:X})})))}else if(b==="location"&&G){',
+            'offline:!0,...(ba?{headerOnly:!0}:{emptyLabel:X})})));if(rc.length>0){let K2=chrome.i18n.getMessage("3448530117479187501");K.push({id:"location-cloud",label:B&&B!=="Remote"?B:K2,dataTitle:B??"Remote",items:rc,icon:pze})}}else if(b==="location"&&G){',
+            "project/repo Remote fallback group (2.43)",
+        ),
+    ]
+    is_v243 = any(old in content or new in content for old, new, _ in v243_replacements[:1])
+    replacements = v243_replacements if is_v243 else v242_replacements
+    changed = False
+    for old, new, label in replacements:
+        if new in content:
+            continue
+        if content.count(old) != 1:
+            raise RuntimeError(f"[web-patch] failed: {label} pattern matched {content.count(old)} times (expected 1)")
+        content = content.replace(old, new, 1)
+        print(f"[web-patch] Applied {label}")
+        changed = True
+    return content, changed
+
+
+def patch_admin_controls_recovery(content):
+    """Ensure AdminControlsContext retries failed account fetches and refreshes on network/stream recovery."""
+    anchor = '[AdminControlsContext] Failed to fetch admin controls'
+    idx = content.find(anchor)
+    if idx == -1:
+        print("[web-patch] warning: AdminControlsContext anchor not found", file=sys.stderr)
+        return content, False
+
+    win_start = max(0, idx - 900)
+    win_end = min(len(content), idx + 2000)
+    win = content[win_start:win_end]
+
+    acct_pat = re.compile(
+        r'([A-Za-z0-9_$]+)=([A-Za-z0-9_$]+)\?\.accountKey===([A-Za-z0-9_$]+)\?"loaded":([A-Za-z0-9_$]+)===\3\?"failed":"loading";'
+    )
+    acct_pat_243 = re.compile(
+        r'([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+===[A-Za-z0-9_$]+\?"failed":[A-Za-z0-9_$]+\?"loaded":[A-Za-z0-9_$]+===[A-Za-z0-9_$]+\?"failed":"loading";'
+    )
+    acct_m = acct_pat.search(win) or acct_pat_243.search(win)
+    acct_status_var = acct_m.group(1) if acct_m else None
+    has_listener = '"agy:network-online"' in win
+    has_retry = bool(
+        acct_status_var
+        and (
+            re.search(
+                rf'var [A-Za-z0-9_$]+=[A-Za-z0-9_$]+==="failed"\|\|{re.escape(acct_status_var)}==="failed"\|\|',
+                win,
+            )
+            or re.search(
+                rf'[A-Za-z0-9_$]+=\([A-Za-z0-9_$]+==="failed"\|\|{re.escape(acct_status_var)}==="failed"\|\|',
+                win,
+            )
+        )
+    )
+    if has_listener and has_retry:
+        return content, False
+
+    changed = False
+
+    # 1. Re-fetch admin controls on agy:network-online and agy:stream-recover in addition to window focus.
+    if not has_listener:
+        focus_pat = re.compile(
+            r'window\.addEventListener\("focus",\s*([A-Za-z0-9_$]+)\);\s*return\(\)=>\s*\{\s*window\.removeEventListener\("focus",\s*\1\)\s*\}'
+        )
+        new_win, n1 = focus_pat.subn(
+            r'window.addEventListener("focus",\1);window.addEventListener("agy:network-online",\1);window.addEventListener("agy:stream-recover",\1);return()=>{window.removeEventListener("focus",\1);window.removeEventListener("agy:network-online",\1);window.removeEventListener("agy:stream-recover",\1)}',
+            win,
+            count=1,
+        )
+        if n1:
+            win = new_win
+            changed = True
+        else:
+            print("[web-patch] warning: AdminControlsContext focus listener pattern not matched", file=sys.stderr)
+
+    # 2. Include accountFetchStatus === "failed" in retry condition so transient code=13 errors keep polling.
+    if acct_status_var:
+        if not has_retry:
+            retry_pat2 = re.compile(
+                r'(var [A-Za-z0-9_$]+=([A-Za-z0-9_$]+)==="failed"\|\|)([A-Za-z0-9_$]+)(;\s*\(0,[A-Za-z0-9_$]+\.useEffect\)\(\(\)=>\{\s*if\([A-Za-z0-9_$]+\)\{\s*var [A-Za-z0-9_$]+=\s*setInterval\(\(\)=>\s*\{\s*[A-Za-z0-9_$]+\(\)\s*\},\s*3E4\))'
+            )
+            retry_pat_243 = re.compile(
+                r'([A-Za-z0-9_$]+=\([A-Za-z0-9_$]+==="failed"\|\|)([A-Za-z0-9_$]+\)&&![A-Za-z0-9_$]+&&[A-Za-z0-9_$]+,)'
+            )
+            new_win, n2 = retry_pat2.subn(
+                rf'\1{acct_status_var}==="failed"||\3\4',
+                win,
+                count=1,
+            )
+            if not n2:
+                new_win, n2 = retry_pat_243.subn(
+                    rf'\1{acct_status_var}==="failed"||\2',
+                    win,
+                    count=1,
+                )
+            if n2:
+                win = new_win
+                changed = True
+            else:
+                print("[web-patch] warning: AdminControlsContext retry condition not matched", file=sys.stderr)
+    else:
+        print("[web-patch] warning: AdminControlsContext accountFetchStatus variable not found", file=sys.stderr)
+
+    if changed:
+        print("[web-patch] Patched AdminControlsContext retry & network-online recovery")
+        return content[:win_start] + win + content[win_end:], True
+    return content, False
+
 
 if __name__ == "__main__":
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "main.js")

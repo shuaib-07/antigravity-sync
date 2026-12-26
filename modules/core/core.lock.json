@@ -1,0 +1,18 @@
+{
+  "version": "2.43.1",
+  "build_tag": "2.43.1-4643048328658944",
+  "release_cache_tag": "core-cache",
+  "release_cache_asset": "language_server-2.43.1-4643048328658944.tar.gz",
+  "release_cache_url": "https://github.com/salmanbappi/antigravity-android/releases/download/core-cache/language_server-2.43.1-4643048328658944.tar.gz",
+  "upstream_url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.43.1-4643048328658944/linux-arm/Antigravity.tar.gz",
+  "archive": {
+    "filename": "language_server.tar.gz",
+    "sha256": "f7b8f5c22c6d8c58bcecc074f5d83ec54ba45956287fe9ec82a0e4bfafac8ec5",
+    "size": 105502743
+  },
+  "binary": {
+    "filename": "language_server",
+    "sha256": "06ba5d8493a5a6f120c7eb5a91bc2b4879a1c4c2aae8453d38464eac9477a7eb",
+    "size": 268063720
+  }
+}

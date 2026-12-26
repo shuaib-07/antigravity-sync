@@ -43,9 +43,13 @@ public final class AgyWebViewClient extends WebViewClient {
     @Override
     public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
         if (req != null && req.getUrl() != null) {
+            String desc = (err != null && err.getDescription() != null)
+                    ? err.getDescription().toString() : "unknown";
             Log.w(TAG, "Resource load error: "
-                    + SensitiveDataRedactor.safeUrl(req.getUrl().toString()) + " err="
-                    + (err != null ? err.getDescription() : "unknown"));
+                    + SensitiveDataRedactor.safeUrl(req.getUrl().toString()) + " err=" + desc);
+            if (req.isForMainFrame() && listener != null) {
+                listener.onMainFrameError("Failed to load UI: " + desc);
+            }
         }
     }
 
@@ -142,10 +146,17 @@ public final class AgyWebViewClient extends WebViewClient {
     @Override
     public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
         String rawUrl = (error != null) ? error.getUrl() : null;
+        boolean isCoreTls = false;
         if (rawUrl != null) {
             try {
                 Uri uri = Uri.parse(rawUrl);
-                if (TrustedCoreOrigin.matches(uri, bridge.getEnginePort())
+                String scheme = uri.getScheme();
+                isCoreTls = TrustedCoreOrigin.matches(uri, bridge.getEnginePort())
+                        || ("wss".equalsIgnoreCase(scheme)
+                        && "127.0.0.1".equals(uri.getHost())
+                        && uri.getUserInfo() == null
+                        && uri.getPort() == bridge.getEnginePort());
+                if (isCoreTls
                         && com.agy.core.CoreReadyProbe.matchesCert(context, error.getCertificate())) {
                     handler.proceed();
                     return;
@@ -156,6 +167,9 @@ public final class AgyWebViewClient extends WebViewClient {
         Log.w(TAG, "rejecting TLS error in WebView: "
                 + SensitiveDataRedactor.safeUrl(rawUrl != null ? rawUrl : ""));
         handler.cancel();
+        if (isCoreTls && listener != null) {
+            listener.onMainFrameError("Local TLS certificate verification failed for core server.");
+        }
     }
 
     @Override

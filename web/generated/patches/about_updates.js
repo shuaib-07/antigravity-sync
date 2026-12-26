@@ -4,13 +4,13 @@
 
   // Update this WHATS_NEW block on every release push.
   var WHATS_NEW = {
-    version: '3.0.8',
+    version: '3.1.0',
     title: "What's New in Antigravity Sync",
     highlights: [
-      'Minimizable Download Toast: Hiding an in-progress update shrinks it into a sleek top toast pill; tap it anytime to reopen or press X to dismiss.',
-      'Auto-Popup on Download Complete: The install modal automatically reappears as soon as the APK finishes downloading.',
-      'Desktop Auto-Update Check: Antigravity Sync Desktop now checks GitHub Releases automatically on launch and shows an Update Available badge.',
-      'Upstream Antigravity Core 2.38.0: Interface Scale slider, enhanced CPU SIGILL/sigprocmask patches, and dual LAN + Tailscale sync.'
+      'Upstream Antigravity Core 2.43.1: Upgraded language_server, TLS pinning, WifiLock, Live-Streaming WebView Triad, and MCP auto-recovery.',
+      'Closure-Sealed Native Bridge: Updated Remote PC and In-App Updater to use __agCallNative__ security isolation.',
+      'Desktop Installer Auto-Close Fix: Antigravity Sync Desktop now closes cleanly before MSI upgrade with no "Files in Use" hang.',
+      'Preserved Antigravity Sync Core: Dual LAN + Tailscale auto-switching, minimizable top download toast, and matching dark launcher icon.'
     ]
   };
 
@@ -24,20 +24,17 @@
     document.head.appendChild(style);
   }
 
-  function bridge() {
-    return window.Android || window.AndroidBridge || null;
-  }
-  function token() {
-    return window.__AG_NATIVE_BRIDGE_TOKEN__ || '';
+  function callNative() {
+    return typeof window.__agCallNative__ === 'function'
+      ? window.__agCallNative__.apply(null, arguments)
+      : undefined;
   }
 
   function readAppInfo() {
-    var b = bridge();
-    if (b && typeof b.getAppInfo === 'function') {
-      try {
-        return JSON.parse(b.getAppInfo(token()) || '{}');
-      } catch (_) {}
-    }
+    try {
+      var raw = callNative('getAppInfo');
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
     return {
       appName: 'Antigravity Sync',
       versionName: WHATS_NEW.version,
@@ -48,12 +45,10 @@
   }
 
   function readUpdateState() {
-    var b = bridge();
-    if (b && typeof b.getUpdateState === 'function') {
-      try {
-        return JSON.parse(b.getUpdateState(token()) || '{}');
-      } catch (_) {}
-    }
+    try {
+      var raw = callNative('getUpdateState');
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
     return { status: 'idle', progress: 0 };
   }
 
@@ -359,9 +354,8 @@
     var dlBtn = document.getElementById('agy-modal-dl');
     if (dlBtn) {
       dlBtn.onclick = function () {
-        var b = bridge();
-        if (b && typeof b.downloadAndInstallUpdate === 'function' && st.apkUrl) {
-          b.downloadAndInstallUpdate(token(), st.apkUrl);
+        if (typeof window.__agCallNative__ === 'function' && st.apkUrl) {
+          callNative('downloadAndInstallUpdate', st.apkUrl);
         } else if (st.htmlUrl) {
           window.open(st.htmlUrl, '_blank');
         }
@@ -432,8 +426,7 @@
           disabled: upd.status === 'checking' || upd.status === 'downloading',
           onClick: function () {
             window.__agUpdateSheetDismissed = false;
-            var b = bridge();
-            if (b && typeof b.checkForUpdates === 'function') b.checkForUpdates(token());
+            callNative('checkForUpdates');
           }
         }, upd.status === 'checking' ? 'Checking...' : 'Check Updates');
 

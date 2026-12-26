@@ -9,18 +9,20 @@ import tempfile
 
 RUNNER_DIR = os.path.dirname(os.path.abspath(__file__))
 MODULES_DIR = os.path.dirname(RUNNER_DIR)
+sys.path.insert(0, os.path.join(MODULES_DIR, "core"))
 sys.path.insert(0, os.path.join(MODULES_DIR, "core", "unpack"))
 sys.path.insert(0, os.path.join(MODULES_DIR, "core", "bundle"))
 sys.path.insert(0, os.path.join(MODULES_DIR, "core", "manifest"))
 sys.path.insert(0, os.path.join(MODULES_DIR, "patches"))
 
+import fetch_core
 import extractor
 import assemble
 import manifest_verifier
 import pipeline
 
-TARGET_SHA_FULL = "99ba89fd7cf5a66f68711a2620e83d9b6251e80d0422577df3d54ca8046c74ee"
-TARGET_SHA_NO_BYPASS = "0e9ef0f7599295ffe5a4fa6ee4e40a1057bc1acc0d16f3e3b77bb5d4278ea40c"
+TARGET_SHA_FULL = "0eb458e8f84ae6da4528ae164fff7a12fb13c94d9c5fb92cb963d2ebfa8d26c1"
+TARGET_SHA_NO_BYPASS = "854233cdadde5ff7eabee65a53e40c6a812f80b99a0be31fa87455cdefcd0a82"
 DEFAULT_DEST = "/data/user/0/com.agy/files/standalone_runtime"
 
 def prepare(dest_runtime_dir: str = DEFAULT_DEST, no_bypass: bool = False) -> bool:
@@ -59,8 +61,9 @@ def prepare(dest_runtime_dir: str = DEFAULT_DEST, no_bypass: bool = False) -> bo
                 print(f"\n[!] Cached core SHA mismatch ({hasher.hexdigest()[:8]} != {target_sha[:8]}); re-patching...")
 
         if not cache_valid:
-            # 1. Extract pristine core to temporary staging area
-            print("\n[1/4] Extracting pristine core archive...")
+            # 1. Ensure pristine archive is cached locally & SHA-256 verified, then extract
+            print("\n[1/4] Ensuring & extracting pristine core archive...")
+            fetch_core.ensure_pristine_archive(archive_path)
             extractor.extract_core(archive_path, staged_bin)
             print(f"  [OK] Extracted: {os.path.getsize(staged_bin):,} bytes")
 

@@ -12,18 +12,22 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 PATCHES_ROOT = os.path.dirname(TESTS_DIR)
 MODULES_ROOT = os.path.dirname(PATCHES_ROOT)
 sys.path.insert(0, PATCHES_ROOT)
+sys.path.insert(0, os.path.join(MODULES_ROOT, "core"))
 sys.path.insert(0, os.path.join(MODULES_ROOT, "core", "unpack"))
 
+import fetch_core
 import pipeline
 import extractor
 
-EXPECTED_FINAL_SHA = "99ba89fd7cf5a66f68711a2620e83d9b6251e80d0422577df3d54ca8046c74ee"
-EXPECTED_NO_GATES_SHA = "0e9ef0f7599295ffe5a4fa6ee4e40a1057bc1acc0d16f3e3b77bb5d4278ea40c"
+EXPECTED_FINAL_SHA = "0eb458e8f84ae6da4528ae164fff7a12fb13c94d9c5fb92cb963d2ebfa8d26c1"
+EXPECTED_NO_GATES_SHA = "854233cdadde5ff7eabee65a53e40c6a812f80b99a0be31fa87455cdefcd0a82"
 
 class TestFullPipeline(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.mkdtemp()
-        self.archive_path = os.path.join(MODULES_ROOT, "core", "pristine", "language_server.tar.gz")
+        self.archive_path = fetch_core.ensure_pristine_archive(
+            os.path.join(MODULES_ROOT, "core", "pristine", "language_server.tar.gz"), quiet=True
+        )
         self.staged_bin = os.path.join(self.tmp_dir, "language_server")
         extractor.extract_core(self.archive_path, self.staged_bin)
 

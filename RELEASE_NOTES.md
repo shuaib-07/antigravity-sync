@@ -1,3 +1,148 @@
+# Antigravity for Android v2.43.1.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.43.1.0)
+
+### 1. Upstream Antigravity 2.43.1 Core & Web UI
+* Automated upstream upgrade to `language_server` (`2.43.1-4643048328658944`) and latest embedded web UI assets.
+* Verified all ELF compatibility patches (`crash_suppressor`, `pidfd`, `resolv_redirect`, `sigill_handler`, `sigprocmask`, `faccessat`, `fchmodat`, `pty_shell`, gates) and `web/build.sh` bundles.
+
+---
+
+# Antigravity for Android v2.43.0.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.43.0.0)
+
+### 1. Upstream Antigravity 2.43.0 Core & Web UI
+* Automated upstream upgrade to `language_server` (`2.43.0-5263520628080640`) and latest embedded web UI assets.
+* Verified all ELF compatibility patches (`crash_suppressor`, `pidfd`, `resolv_redirect`, `sigill_handler`, `sigprocmask`, `faccessat`, `fchmodat`, `pty_shell`, gates) and `web/build.sh` bundles.
+
+---
+
+# Antigravity for Android v2.42.0.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.42.0.0)
+
+### 1. Upstream Antigravity 2.42.0 Core & Web UI
+* Automated upstream upgrade to `language_server` (`2.42.0-6194469217894400`) and latest embedded web UI assets.
+* Verified all ELF compatibility patches (`crash_suppressor`, `pidfd`, `resolv_redirect`, `sigill_handler`, `sigprocmask`, `faccessat`, `fchmodat`, `pty_shell`, gates) and `web/build.sh` bundles.
+
+---
+
+# Antigravity for Android v2.41.1.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.41.1.0)
+
+### 1. Upstream Antigravity 2.41.1 Core & Web UI
+* Automated upstream upgrade to `language_server` (`2.41.1-6030960702128128`) and latest embedded web UI assets.
+* Verified all ELF compatibility patches (`crash_suppressor`, `pidfd`, `resolv_redirect`, `sigill_handler`, `sigprocmask`, `faccessat`, `fchmodat`, `pty_shell`, gates) and `web/build.sh` bundles.
+
+---
+
+# Antigravity for Android v2.40.0.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.40.0.0)
+
+### 1. Upstream Antigravity 2.40.0 Core & Web UI
+* Automated upstream upgrade to `language_server` (`2.40.0-5902526466359296`) and latest embedded web UI assets.
+* Verified all ELF compatibility patches (`crash_suppressor`, `pidfd`, `resolv_redirect`, `sigill_handler`, `sigprocmask`, `faccessat`, `fchmodat`, `pty_shell`, gates) and `web/build.sh` bundles.
+
+---
+
+# Antigravity for Android v2.39.0.2
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.39.0.2)
+
+### 1. Mobile Settings Search UI Polish
+* Moved the mobile **Search settings** bar (`PEc`) below the **Settings** heading (`SAc`) in `UAc` instead of rendering it above the title.
+* Styled `PEc` with `mobile: true` (`bg-background` sticky header, `px-4` horizontal alignment, `h-9` touch-friendly `bg-muted` input, and `mx-4 px-3 py-2` result rows) to eliminate the mismatched `bg-sidebar` box on mobile.
+
+---
+
+# Antigravity for Android v2.39.0.1
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.39.0.1)
+
+### 1. Mobile & Standalone Feature Exposure
+* Exposed **Gemini API Keys** (`geminiApiKeys`) for `Gj.Web` in **Settings > Models & Usage > API Keys**, backed by token-gated `AndroidBridge.relaunchApp` -> `MainActivity.relaunchCore()` for the **Relaunch** action.
+* Enabled **Search settings** (`settingsSearch`) across mobile and web, and injected the `PEc` search combobox into the mobile Settings root screen (`UAc`).
+* Enabled **Seasonal touches** (`holidayFrost`), worker `diffComputation`, and `fileTokenization` for `Gj.Web.Mobile`.
+
+---
+
+# Antigravity for Android v2.39.0.0
+
+## Release Packages
+
+| Package | Application ID | Runtime Port | Description |
+| :--- | :--- | :--- | :--- |
+| **`antigravity.apk`** | `com.agy` | 45157 | Standard production release with original Google account checks. |
+| **`antigravity-region-bypass.apk`** | `com.agy` | 45157 | Region-bypass edition with account eligibility check bypass. |
+| **`SHA256SUMS.txt`** | — | — | Cryptographic SHA-256 checksums for verification. |
+
+## Changes & Fixes (v2.39.0.0)
+
+### 1. Upstream Antigravity 2.39.0 Core & Web UI
+* Automated upstream upgrade to `language_server` (`2.39.0-6460267027103744`) and latest embedded web UI assets.
+* Verified all ELF compatibility patches (`crash_suppressor`, `pidfd`, `resolv_redirect`, `sigill_handler`, `sigprocmask`, `faccessat`, `fchmodat`, `pty_shell`, gates) and `web/build.sh` bundles.
+
+---
+
 # Antigravity for Android v2.38.0.0
 
 ## Release Packages

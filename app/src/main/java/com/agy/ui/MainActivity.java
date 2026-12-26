@@ -28,7 +28,6 @@ import com.agy.bridge.AndroidBridge;
 import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServiceLauncher;
 import com.agy.oauth.OAuthManager;
-import com.agy.oauth.OAuthTokenStore;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.RootBridge;
 import com.agy.shell.ShizukuBridge;
@@ -84,6 +83,7 @@ public class MainActivity extends Activity
     private FrameLayout rootLayout;
 
     private boolean appLoaded = false;
+    private boolean mainFrameLoadError = false;
     private boolean activityResumed = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
@@ -94,8 +94,8 @@ public class MainActivity extends Activity
     private boolean pendingResumeWasStopped = false;
     private String pendingNotificationConversationId = null;
     private boolean notificationPermissionPrompted = false;
-    private long lastSyncedTokenMtime = -1L;
     private String lastAppliedTheme = null;
+    private String lastSystemTheme = null;
     private boolean destroying = false;
     private volatile String pendingSyncHostId;
     private volatile String pendingSyncConvId;
@@ -130,7 +130,7 @@ public class MainActivity extends Activity
     private final Runnable splashWatchdog = new Runnable() {
         @Override
         public void run() {
-            if (!destroying && appLoaded && splash != null && !splash.isFatalShown()) {
+            if (!destroying && appLoaded && !mainFrameLoadError && splash != null && !splash.isFatalShown()) {
                 Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
                 dismissSplash();
             }
@@ -205,6 +205,7 @@ public class MainActivity extends Activity
             int generation = CoreRuntimeState.readyGeneration;
             if (!appLoaded || (loadedGeneration > 0 && generation != loadedGeneration)) {
                 appLoaded = true;
+                mainFrameLoadError = false;
                 loadedGeneration = generation;
                 splash.clearFatal();
                 if (generation > 1) {
@@ -234,6 +235,7 @@ public class MainActivity extends Activity
 
         themeManager = new ThemeManager(this);
         themeManager.applyToActivity(this);
+        com.agy.log.CrashlyticsReporter.init(this);
 
 
         oauthManager = new OAuthManager();
@@ -243,18 +245,24 @@ public class MainActivity extends Activity
         rootBridge.probeAsync(false);
         androidBridge = new AndroidBridge(this, runtimeManager, shizukuBridge, rootBridge, themeManager);
         androidBridge.setActivity(this);
-        webViewHost = new WebViewHost(this, themeManager, oauthManager, androidBridge, this);
-        webViewHost.setListener(this);
-
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(themeManager.getBackgroundColor());
         setContentView(rootLayout);
 
-        rootLayout.addView(webViewHost.getWebView(), ViewParams.full());
-
         splash = new SplashController(this, themeManager, rootLayout);
         splash.setRetryListener(this::retryCore);
         splash.loadInitial();
+
+        try {
+            webViewHost = new WebViewHost(this, themeManager, oauthManager, androidBridge, this);
+            webViewHost.setListener(this);
+            rootLayout.addView(webViewHost.getWebView(), 0, ViewParams.full());
+        } catch (Throwable t) {
+            Log.e(TAG, "WebView initialization failed", t);
+            splash.showFatalError("System WebView failed to initialize: "
+                    + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+            return;
+        }
 
         splash.installExitAnimation(this);
 
@@ -287,6 +295,7 @@ public class MainActivity extends Activity
     private void retryCore() {
         splash.clearFatal();
         appLoaded = false;
+        mainFrameLoadError = false;
         loadedGeneration = -1;
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         splash.showLoading();
@@ -301,15 +310,23 @@ public class MainActivity extends Activity
         handler.postDelayed(this::startCoreService, 400);
     }
 
-    /** Restarts CoreServerService without forcing runtime reinstallation (fallback for account switch). */
-    public void restartCoreForAccountSwitch() {
+    /** Restart CoreServerService in place without clearing runtime extraction marker. */
+    public void relaunchCore() {
         splash.clearFatal();
         appLoaded = false;
+        mainFrameLoadError = false;
         loadedGeneration = -1;
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
         splash.showLoading();
         CoreServiceLauncher.stop(this);
-        handler.postDelayed(this::startCoreService, 350);
+        handler.removeCallbacks(pollServer);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                startCoreService();
+                handler.post(pollServer);
+            }
+        }, 400);
     }
 
     /**
@@ -320,6 +337,23 @@ public class MainActivity extends Activity
     @Override
     public void onPageFinished(String url) {
         Log.i(TAG, "onPageFinished " + SensitiveDataRedactor.safeUrl(url));
+    }
+
+    @Override
+    public void onMainFrameError(String message) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (destroying) {
+                    return;
+                }
+                mainFrameLoadError = true;
+                handler.removeCallbacks(splashWatchdog);
+                if (splash != null) {
+                    splash.showFatalError(message);
+                }
+            }
+        });
     }
 
     @Override
@@ -348,14 +382,26 @@ public class MainActivity extends Activity
                         destroyWebViewInstance(old);
                     }
                 }
-                webViewHost = new WebViewHost(MainActivity.this, themeManager, oauthManager, androidBridge, MainActivity.this);
-                webViewHost.setListener(MainActivity.this);
-                if (rootLayout != null) {
-                    rootLayout.addView(webViewHost.getWebView(), 0, ViewParams.full());
+                try {
+                    webViewHost = new WebViewHost(MainActivity.this, themeManager, oauthManager, androidBridge, MainActivity.this);
+                    webViewHost.setListener(MainActivity.this);
+                    if (rootLayout != null) {
+                        rootLayout.addView(webViewHost.getWebView(), 0, ViewParams.full());
+                    }
+                } catch (Throwable t) {
+                    Log.e(TAG, "WebView recreation failed", t);
+                    webViewHost = null;
+                    if (splash != null) {
+                        splash.showFatalError("System WebView failed to recover: "
+                                + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+                    }
+                    return;
                 }
                 appLoaded = false;
+                mainFrameLoadError = false;
                 loadedGeneration = -1;
                 lastAppliedTheme = null;
+                lastSystemTheme = null;
                 if (splash != null) {
                     splash.showLoading();
                 }
@@ -600,7 +646,7 @@ public class MainActivity extends Activity
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        refreshTheme();
+        refreshTheme(newConfig);
     }
 
     @Override
@@ -657,26 +703,14 @@ public class MainActivity extends Activity
             pendingHostResume = true;
             handler.removeCallbacks(dispatchPendingHostResume);
             handler.postDelayed(dispatchPendingHostResume, HOST_RESUME_FALLBACK_DELAY_MS);
+            com.agy.core.McpHealthMonitor.triggerRecovery(getApplicationContext(), false);
+        }
+        if (appLoaded) {
+            com.agy.core.BatteryOptimizationHelper.maybePromptOnce(this);
         }
         flushPendingNotificationConversation();
         maybeRequestPostNotifications();
         refreshTheme();
-        if (OAuthTokenStore.hasToken(this)) {
-            java.io.File tokenFile = OAuthTokenStore.tokenFile(this);
-            final long tokenMtime = tokenFile != null ? tokenFile.lastModified() : -1L;
-            if (tokenMtime > 0 && tokenMtime != lastSyncedTokenMtime) {
-                lastSyncedTokenMtime = tokenMtime;
-                final android.content.Context appCtx = getApplicationContext();
-                Thread t = new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        com.agy.oauth.AccountVaultStore.syncCurrentAccount(appCtx, null);
-                    }
-                }, "AgyVaultSync");
-                t.setDaemon(true);
-                t.start();
-            }
-        }
         handler.removeCallbacks(pollServer);
         handler.post(pollServer);
         if (appLoaded) {
@@ -694,15 +728,32 @@ public class MainActivity extends Activity
     }
 
     private void refreshTheme() {
-        String resolved = themeManager != null ? themeManager.getTheme() : "light";
-        if (resolved.equals(lastAppliedTheme)) {
+        refreshTheme(null);
+    }
+
+    private void refreshTheme(Configuration config) {
+        if (themeManager != null) {
+            themeManager.updateContext(this);
+        }
+        String systemTheme = themeManager != null ? themeManager.getSystemThemeForConfig(config) : "light";
+        String resolved = themeManager != null ? themeManager.getThemeForConfig(config) : "light";
+        boolean resolvedChanged = !resolved.equals(lastAppliedTheme);
+        boolean systemChanged = !systemTheme.equals(lastSystemTheme);
+        if (!resolvedChanged && !systemChanged) {
             return;
         }
-        lastAppliedTheme = resolved;
-        ThemeRefresher.refresh(this, themeManager, rootLayout, splash, webViewHost);
+        if (resolvedChanged) {
+            lastAppliedTheme = resolved;
+            ThemeRefresher.refresh(this, themeManager, rootLayout, splash, webViewHost);
+        }
+        lastSystemTheme = systemTheme;
         if (webViewHost != null && webViewHost.getWebView() != null) {
             webViewHost.getWebView().evaluateJavascript(
-                    "window.__AG_RESOLVED_THEME__='" + resolved + "'; window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged();", null);
+                    "window.__AG_SYSTEM_THEME__=" + org.json.JSONObject.quote(systemTheme) + ";"
+                            + "window.__AG_RESOLVED_THEME__=" + org.json.JSONObject.quote(resolved) + ";"
+                            + "window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged("
+                            + org.json.JSONObject.quote(systemTheme) + ");",
+                    null);
         }
     }
 

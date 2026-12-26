@@ -127,6 +127,11 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
+    public String getSystemTheme() {
+        return themeBridge.getSystemTheme();
+    }
+
+    @JavascriptInterface
     public boolean isDesktopMode() {
         return ui.isDesktopMode();
     }
@@ -147,6 +152,23 @@ public final class AndroidBridge {
     public void setTextZoom(String token, int zoom) {
         if (matchesNativeBridgeToken(token)) {
             ui.setTextZoom(zoom);
+        }
+    }
+
+    /** Restarts CoreServerService and reloads the WebView once the engine is ready again. */
+    @JavascriptInterface
+    public void relaunchApp(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
+        if (act != null) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    act.relaunchCore();
+                }
+            });
         }
     }
 
@@ -217,6 +239,42 @@ public final class AndroidBridge {
             return;
         }
         com.agy.core.WakeLockHolder.getShared().renewLease(appContext, durationMs);
+    }
+
+    /** Atomically claims an exclusive MCP refresh slot shared with native McpHealthMonitor. */
+    @JavascriptInterface
+    public boolean tryClaimMcpRefresh(String token, String serverName) {
+        if (!matchesNativeBridgeToken(token)) {
+            return false;
+        }
+        return com.agy.core.McpHealthMonitor.tryClaimRefresh(serverName);
+    }
+
+    /** Releases a previously claimed MCP refresh slot while preserving backoff until READY. */
+    @JavascriptInterface
+    public void releaseMcpRefresh(String token, String serverName) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        com.agy.core.McpHealthMonitor.releaseRefresh(serverName);
+    }
+
+    /** Clears shared MCP retry backoff once a server reports READY. */
+    @JavascriptInterface
+    public void markMcpServerReady(String token, String serverName) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        com.agy.core.McpHealthMonitor.markServerReady(serverName);
+    }
+
+    /** Clears shared MCP retry backoff deadlines (e.g. on network recovery) while keeping active claims. */
+    @JavascriptInterface
+    public void resetMcpBackoff(String token) {
+        if (!matchesNativeBridgeToken(token)) {
+            return;
+        }
+        com.agy.core.McpHealthMonitor.resetAllBackoff();
     }
 
     /** Marks whether an agent turn is actively running from the Web UI (bounded by service lifetime). */
@@ -491,42 +549,6 @@ public final class AndroidBridge {
         });
     }
 
-    /** Returns sanitized saved account summaries for the top-level UI document. */
-    @JavascriptInterface
-    public String getSavedAccounts(String token) {
-        if (!matchesNativeBridgeToken(token)) {
-            return "[]";
-        }
-        return com.agy.oauth.AccountVaultStore.listAccountsJson(appContext);
-    }
-
-    /** Syncs the currently active OAuth token and optional UI profile metadata into the vault. */
-    @JavascriptInterface
-    public String syncCurrentAccount(String token, String profileJson) {
-        if (!matchesNativeBridgeToken(token)) {
-            return "[]";
-        }
-        return com.agy.oauth.AccountVaultStore.syncCurrentAccount(appContext, profileJson);
-    }
-
-    /** Atomically switches the active OAuth token on disk to the selected saved account. */
-    @JavascriptInterface
-    public String activateSavedAccount(String token, String accountId, String outgoingProfileJson) {
-        if (!matchesNativeBridgeToken(token)) {
-            return "{\"ok\":false,\"error\":\"Unauthorized bridge call\"}";
-        }
-        return com.agy.oauth.AccountVaultStore.activateAccount(appContext, accountId, outgoingProfileJson);
-    }
-
-    /** Removes a saved account from the persistent vault. */
-    @JavascriptInterface
-    public String removeSavedAccount(String token, String accountId) {
-        if (!matchesNativeBridgeToken(token)) {
-            return "[]";
-        }
-        return com.agy.oauth.AccountVaultStore.removeAccount(appContext, accountId);
-    }
-
     /**
      * Safely deletes a local project directory on a background executor after strict
      * token and path-safety validation. Returns JSON {@code {ok, path, error}}.
@@ -549,23 +571,6 @@ public final class AndroidBridge {
             }
         });
         return ProjectFolderDeleter.buildJson(true, validation.canonicalPath, "");
-    }
-
-    /** Cleanly restarts the core service and reloads WebView if hot-swap verification requires it. */
-    @JavascriptInterface
-    public void restartCoreForAccountSwitch(String token) {
-        if (!matchesNativeBridgeToken(token)) {
-            return;
-        }
-        final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
-        if (act != null) {
-            act.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    act.restartCoreForAccountSwitch();
-                }
-            });
-        }
     }
 
     private boolean matchesNativeBridgeToken(String candidate) {

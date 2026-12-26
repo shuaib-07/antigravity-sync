@@ -28,19 +28,15 @@
     }
   });
 
-  function bridge() {
-    return window.Android || window.AndroidBridge || null;
-  }
-
-  function token() {
-    return window.__AG_NATIVE_BRIDGE_TOKEN__ || '';
+  function callNative() {
+    return typeof window.__agCallNative__ === 'function'
+      ? window.__agCallNative__.apply(null, arguments)
+      : undefined;
   }
 
   function readSyncState() {
-    var b = bridge();
-    if (!b || typeof b.getRemoteSyncState !== 'function') return { hosts: [] };
     try {
-      return JSON.parse(b.getRemoteSyncState(token()) || '{"hosts":[]}');
+      return JSON.parse(callNative('getRemoteSyncState') || '{"hosts":[]}');
     } catch (_) {
       return { hosts: [] };
     }
@@ -339,8 +335,7 @@
   }
 
   function pairWithBestUrl(lanUrl, remoteUrl, code, statusCb) {
-    var b = bridge();
-    if (!b || (typeof b.pairRemoteHostWithFallback !== 'function' && typeof b.pairRemoteHost !== 'function')) {
+    if (typeof window.__agCallNative__ !== 'function') {
       if (statusCb) statusCb('Sync bridge unavailable.');
       return;
     }
@@ -355,9 +350,9 @@
       return;
     }
     if (statusCb) statusCb('Pairing...');
-    var rawRes = typeof b.pairRemoteHostWithFallback === 'function'
-      ? b.pairRemoteHostWithFallback(token(), lan, rem, code)
-      : b.pairRemoteHost(token(), rem || lan, code);
+    var rawRes = (lan && rem)
+      ? callNative('pairRemoteHostWithFallback', lan, rem, code)
+      : callNative('pairRemoteHost', rem || lan, code);
     var res = JSON.parse(rawRes);
     if (statusCb) statusCb(res.ok ? ('Paired with ' + res.hostname) : ('Error: ' + (res.error || 'Failed')));
     if (res.ok) {
@@ -581,12 +576,9 @@
               size: 'sm',
               className: 'whitespace-nowrap shrink-0',
               onClick: function () {
-                var b = bridge();
-                if (b && typeof b.removeRemoteHost === 'function') {
-                  b.removeRemoteHost(token(), h.hostId);
-                  state.activeFrameUrl = '';
-                  window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
-                }
+                callNative('removeRemoteHost', h.hostId);
+                state.activeFrameUrl = '';
+                window.dispatchEvent(new CustomEvent('agy:remote-sync-updated'));
               }
             }, 'Remove')
           );
@@ -703,10 +695,9 @@
   }
 
   function checkPendingTarget() {
-    var b = bridge();
-    if (!b || typeof b.consumePendingSyncTarget !== 'function') return;
+    if (typeof window.__agCallNative__ !== 'function') return;
     try {
-      var raw = b.consumePendingSyncTarget(token());
+      var raw = callNative('consumePendingSyncTarget');
       if (!raw) return;
       var target = JSON.parse(raw);
       if (target.hostId) {

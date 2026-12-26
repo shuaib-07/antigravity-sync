@@ -29,6 +29,7 @@ bundle iife patches/web_optimizations.js
 src/patches/web_optimizations/taps.js
 src/patches/web_optimizations/viewport.js
 src/patches/web_optimizations/gpu.js
+src/patches/web_optimizations/streaming.js
 src/patches/web_optimizations/public-api.js
 
 bundle iife patches/touch_model_menu.js
@@ -72,11 +73,11 @@ src/patches/back_navigation/install.js
 bundle iife patches/github_device_auth.js
 src/patches/github_device_auth/install.js
 
-bundle iife patches/account_switcher.js
-src/patches/account_switcher/install.js
-
 bundle iife patches/project_delete_folder.js
 src/patches/project_delete_folder/install.js
+
+bundle iife patches/mcp_auto_recovery.js
+src/patches/mcp_auto_recovery/install.js
 
 bundle iife patches/about_updates.js
 src/patches/about_updates/panel.js
