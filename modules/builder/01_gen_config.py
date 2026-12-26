@@ -52,8 +52,15 @@ def generate_firebase_xml(res_values_dir, app_id, app_version_name, app_version_
             matched_client = client
             break
     if not matched_client:
-        print(f"[WARN] No client in app/google-services.json matched package {app_id}")
-        return None
+        print(f"[WARN] No client in app/google-services.json matched package {app_id}; emitting minimal firebase_config.xml")
+        fb_xml_path = os.path.join(res_values_dir, "firebase_config.xml")
+        with open(fb_xml_path, "w", encoding="utf-8") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n')
+            f.write("<resources>\n")
+            f.write('    <integer name="google_play_services_version">12451000</integer>\n')
+            f.write('    <string name="common_google_play_services_unknown_issue">%1$s is having trouble with Google Play services. Please try again.</string>\n')
+            f.write("</resources>\n")
+        return fb_xml_path
 
     google_app_id = matched_client.get("client_info", {}).get("mobilesdk_app_id", "")
     api_keys = matched_client.get("api_key", [])

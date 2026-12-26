@@ -20,15 +20,30 @@ GEN_COUNT=$(find "$GEN_DIR" -name '*.java' | wc -l)
 [ "$GEN_COUNT" -gt 0 ] || { echo "Error: no generated sources found under $GEN_DIR" >&2; exit 1; }
 
 mkdir -p "$BUILD_DIR"
-find "$SRC_DIR" "$GEN_DIR" -name '*.java' | sed 's/.*/"&"/' > "$ARG_FILE"
+if command -v cygpath >/dev/null 2>&1; then
+    find "$SRC_DIR" "$GEN_DIR" -name '*.java' | xargs cygpath -m | sed 's/.*/"&"/' > "$ARG_FILE"
+    PATH_SEP=";"
+else
+    find "$SRC_DIR" "$GEN_DIR" -name '*.java' | sed 's/.*/"&"/' > "$ARG_FILE"
+    PATH_SEP=":"
+fi
 
 PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 FIREBASE_JARS_DIR="${FIREBASE_JARS_DIR:-$PROJECT_ROOT/cache/firebase_deps/jars}"
-CP="$ANDROID_JAR"
-if [ -d "$FIREBASE_JARS_DIR" ]; then
-    for jar in "$FIREBASE_JARS_DIR"/*.jar; do
-        [ -f "$jar" ] && CP="$CP:$jar"
-    done
+if command -v cygpath >/dev/null 2>&1; then
+    CP="$(cygpath -m "$ANDROID_JAR")"
+    if [ -d "$FIREBASE_JARS_DIR" ]; then
+        for jar in "$FIREBASE_JARS_DIR"/*.jar; do
+            [ -f "$jar" ] && CP="$CP$PATH_SEP$(cygpath -m "$jar")"
+        done
+    fi
+else
+    CP="$ANDROID_JAR"
+    if [ -d "$FIREBASE_JARS_DIR" ]; then
+        for jar in "$FIREBASE_JARS_DIR"/*.jar; do
+            [ -f "$jar" ] && CP="$CP$PATH_SEP$jar"
+        done
+    fi
 fi
 
 javac -encoding UTF-8 -J-Dfile.encoding=UTF-8 \

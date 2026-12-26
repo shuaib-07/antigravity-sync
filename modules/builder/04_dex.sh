@@ -14,7 +14,11 @@ CLASS_LIST="$BUILD_DIR/class_files.txt"
 echo "[*] [04_dex] Running D8 dexer..."
 mkdir -p "$DEX_DIR" "$BUILD_DIR"
 
-find "$OBJ_DIR" -name '*.class' > "$CLASS_LIST"
+if command -v cygpath >/dev/null 2>&1; then
+    find "$OBJ_DIR" -name '*.class' | xargs cygpath -m > "$CLASS_LIST"
+else
+    find "$OBJ_DIR" -name '*.class' > "$CLASS_LIST"
+fi
 [ -s "$CLASS_LIST" ] || { echo "Error: no class files found under $OBJ_DIR" >&2; exit 1; }
 
 # D8 CLI does not accept raw directories directly (throws 'Unsupported source file type').
